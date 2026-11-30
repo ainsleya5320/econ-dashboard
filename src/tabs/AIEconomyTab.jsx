@@ -9,6 +9,9 @@ import NebiusSpot from "./ai/NebiusSpot.jsx";
 import GpuMarkets from "./ai/GpuMarkets.jsx";
 import GpuPredictionMarkets from "./ai/GpuPredictionMarkets.jsx";
 import JevonsTracker from "./ai/JevonsTracker.jsx";
+import { RevenueGlide, IntensityLadder } from "./ai/BullCase.jsx";
+import KwhLadder from "./ai/KwhLadder.jsx";
+import CapabilityPace from "./ai/CapabilityPace.jsx";
 import DarkOutput from "./ai/DarkOutput.jsx";
 import BuildOut from "./ai/BuildOut.jsx";
 import GpuEconomicsPanel from "./ai/GpuEconomics.jsx";
@@ -2061,6 +2064,8 @@ function TokenDemandTab() {
     <BtosAdoptionPanel />
     <SH>What Businesses Pay for AI — the Ramp AI Index</SH>
     <RampAiIndex />
+    <SH>The Intensity Ladder — AI Spend per Person, from a Typical Business to a Lab</SH>
+    <IntensityLadder />
 
     <SH>The Token Ledger — What Each Company Says It Processes</SH>
     <TokenLedger />
@@ -2096,6 +2101,10 @@ function ModelsLabsTab() {
     <LabRevenueTracker />
     <SH>The AI Dollar Ledger — Who Is Paying, Who Is Investing</SH>
     <AiDollars />
+    <SH>The Pace of Progress — the Released Frontier in "2024s per Year"</SH>
+    <CapabilityPace />
+    <SH>The Bull Case as a Growth Rate — What Lab Revenue Has to Do Each Month</SH>
+    <RevenueGlide />
     <SH>Lab Economics — the Filed Income Statement</SH>
     <LabEconomics />
     <SH>Who Pays Whom — Compute Commitments, Lab to Supplier</SH>
@@ -2181,6 +2190,8 @@ function ComputeTab() {
     <ComputeSection id="economics" title="GPU economics" {...S}
       sub={[read("resale") && `used-GPU resale index ${read("resale")}`, read("revenue-per-compute") && `a lab's revenue per compute dollar ${read("revenue-per-compute")}`].filter(Boolean).join(" · ") || "what a GPU earns against what it costs to own, and what the capex has to return"}>
       <GpuEconomicsPanel />
+      <SH>Who Keeps What a Kilowatt-Hour Earns — Power, Data Center, GPU Owner, Lab</SH>
+      <KwhLadder />
       <CapexReturnsPanel />
     </ComputeSection>
 

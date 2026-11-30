@@ -47,6 +47,9 @@ import { mergeRankings, fillLegacyVariants, completeDates } from './server/orRan
 import { createTokenElasticity } from './server/tokenElasticity.js'
 import { createQualityPrice } from './server/qualityPrice.js'
 import { createKalshiGpu } from './server/kalshiGpu.js'
+import { createBullCase } from './server/bullCase.js'
+import { createKwhLadder } from './server/kwhLadder.js'
+import { createCapabilityPace } from './server/capabilityPace.js'
 import { createPolymarketGpu } from './server/polymarketGpu.js'
 import { createJevonsTracker } from './server/jevonsTracker.js'
 import { createAiLabor } from './server/aiLabor.js'
@@ -3987,6 +3990,12 @@ export default defineConfig({
         // AI Economy → Models & Labs (server/aiDollars.js): who is paying and who is investing, from the Research Database
         const aiDollars = createAiDollars({ dir: __dirname, research: researchDb })
         reRoute('/api/ai-dollars', () => aiDollars.get())
+        // AI Economy → Models & Labs and Tokens (server/bullCase.js): a bull-case letter's revenue glide path and spend-per-person ladder, beside the dollar ledger and Ramp
+        const bullCase = createBullCase({ research: researchDb, feeds: { ramp: () => rampAi.get() } })
+        reRoute('/api/bull-case', () => bullCase.get())
+        // AI Economy → Models & Labs (server/capabilityPace.js): the public capability frontier (Epoch's index) as a pace, in the unit a bull-case letter forecasts in
+        const capabilityPace = createCapabilityPace({ dir: __dirname, research: researchDb })
+        reRoute('/api/capability-pace', () => capabilityPace.get())
         // AI Economy → Memory (server/memoryPrices.js): the spot archive as a board, dollars per GB, DDR4 against DDR5, with hand-kept HBM and contract figures
         const memoryPrices = createMemoryPrices({ dir: __dirname, feed: () => getMemoryPrices(), research: researchDb, env, UA: 'econ-dashboard (personal research)' })
         reRoute('/api/memory-prices', () => memoryPrices.get())
@@ -4023,6 +4032,9 @@ export default defineConfig({
         // the same question on Polymarket (server/polymarketGpu.js): monthly average-price ladders for the H100, B200 and B300, out to December 2028
         const polymarketGpu = createPolymarketGpu({ dir: __dirname, markets: predictionMarkets, feeds: { ornn: () => fetchOrnn() } })
         reRoute('/api/polymarket-gpu', () => polymarketGpu.get())
+        // AI Economy → Compute → GPU economics (server/kwhLadder.js): what a kWh earns at each layer (power, hosting, GPU owner, lab), against a bull-case letter's figure
+        const kwhLadder = createKwhLadder({ research: researchDb, feeds: { gpuEconomics: () => gpuEconomics.get(), polymarket: () => polymarketGpu.get(), jevons: () => jevonsTracker.get() } })
+        reRoute('/api/kwh-ladder', () => kwhLadder.get())
         const tensions = createTensions({
           fetchFredSeries, UA, dir: __dirname, EIA_KEY,
           markets: predictionMarkets,
