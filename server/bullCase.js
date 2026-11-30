@@ -21,6 +21,12 @@
 //              typical business pays (Ramp) up to a lab researcher, and for
 //              each rung how many people at that rung make the target.
 //
+//   book       The fund's own latest 13F (the Research Database's guru tracker),
+//              so the letter's thesis can be read against what it held: the
+//              stock positions by weight, and the option lines by notional.
+//              A 13F shows U.S.-listed longs and options at one quarter-end;
+//              it shows no shorts, no private holdings and no foreign listings.
+//
 // Run-rates are annualised paces as each company states them, not revenue,
 // and not on one basis. Nothing here forecasts: the paths are the letter's
 // endpoints and the market's as the letter describes it, joined at a constant
@@ -109,6 +115,17 @@ export function intensity(I, ramp, target = 1e12) {
   }
 }
 
+// a guru-tracker manager record → the lines worth setting beside a thesis
+export function bookOf(m) {
+  const d = m?.detail
+  if (!d?.positions) return null
+  const line = p => ({ ticker: p.k, name: p.name || p.k, weight: fin(p.w) ? p.w : null, usd: fin(p.v) ? p.v : null, act: p.act || null, themes: (p.themes || []).map(t => t[0]) })
+  return { firm: m.firm || m.filer || null, period: d.period, filed: m.filed || d.filings?.[0]?.filed || null, usd: m.book ?? null,
+    positions: d.positions.filter(p => fin(p.v) && p.v > 0).sort((a, b) => b.v - a.v).map(line),
+    options: (d.options || []).filter(o => fin(o.v) && o.v > 0).sort((a, b) => b.v - a.v).map(o => ({ ...line(o), kind: o.kind, reading: o.reading || null })),
+    exits: d.positions.filter(p => p.act === 'exit').map(p => p.name || p.k).slice(0, 12) }
+}
+
 export function createBullCase({ research, feeds = {}, now = () => Date.now() }) {
   let cache = null
   return {
@@ -117,6 +134,7 @@ export function createBullCase({ research, feeds = {}, now = () => Date.now() })
       const f = await research.read(LETTER)
       if (!f?.data?.revenue) return research.missing('bull-case letter', LETTER)
       const L = f.data, dollars = await research.read(DOLLARS).catch(() => null), ramp = await Promise.resolve(feeds.ramp?.()).catch(() => null)
+      const book = L.fund?.guruSlug ? bookOf(await Promise.resolve(feeds.guru?.(L.fund.guruSlug)).catch(() => null)) : null
       const rows = (dollars?.data?.rows || []).filter(r => r.tier === 'labs' && r.use === 'run-rate').map(r => ({ entity: r.entity, asOf: r.asOf, usd: r.value, sourceType: r.sourceType }))
       const labs = L.revenue.labs, history = labHistory(rows, labs), A = L.revenue.anthropic
       const out = {
@@ -126,6 +144,7 @@ export function createBullCase({ research, feeds = {}, now = () => Date.now() })
           single: A ? { ...glide({ asOf: A.asOf, targetDate: L.revenue.targetDate, paths: A.paths }, history, ['Anthropic'], A.runRate), pages: A.page, recognised: A.recognised, recognisedNote: A.recognisedNote } : null,
         },
         intensity: { ...intensity(L.intensity, ramp), pages: L.intensity?.pages, rampAsOf: ramp?.asOf || null },
+        book, fund: L.fund || null,
         notes: [
           'A run-rate is a recent month or quarter annualised, as each company states it. It is not a year of revenue, and the labs do not count sales through the clouds the same way.',
           'A path is the two endpoints joined at a constant monthly rate. Real growth is lumpy; the required rate is a yardstick for the average, not a forecast of any month.',

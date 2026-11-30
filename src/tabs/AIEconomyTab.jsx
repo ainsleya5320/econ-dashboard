@@ -12,6 +12,8 @@ import JevonsTracker from "./ai/JevonsTracker.jsx";
 import { RevenueGlide, IntensityLadder } from "./ai/BullCase.jsx";
 import KwhLadder from "./ai/KwhLadder.jsx";
 import CapabilityPace from "./ai/CapabilityPace.jsx";
+import BeyondCoding from "./ai/BeyondCoding.jsx";
+import ScarcityRelay from "./ai/ScarcityRelay.jsx";
 import DarkOutput from "./ai/DarkOutput.jsx";
 import BuildOut from "./ai/BuildOut.jsx";
 import GpuEconomicsPanel from "./ai/GpuEconomics.jsx";
@@ -2082,6 +2084,9 @@ function TokenDemandTab() {
     <SH>Jevons by Lab — OpenRouter Day by Day, at the Price Paid</SH>
     <JevonsTracker />
 
+    <SH>Beyond Coding — How Much of AI Use Is Still Software</SH>
+    <BeyondCoding />
+
     <SH>Managed Inference — the Vercel AI Gateway beside OpenRouter</SH>
     <GatewayShares />
     <Collapse title="Corroborating Signals — Stack Overflow / GitHub / Cloudflare" sub="early-warning breadth, not headline signals">
@@ -2174,6 +2179,8 @@ function ComputeTab() {
     <ComputeSection id="balance" title="Shortage or glut" {...S}
       sub={bal ? `${VERDICT[bal.verdict] || bal.verdict}: ${bal.counts.shortage} of ${bal.graded} signals read shortage, ${bal.counts.balanced} balanced, ${bal.counts.glut} glut · the growth race, demand against supply` : "every signal graded shortage, balanced or glut by a printed rule; the growth race"}>
       <ComputeBalance />
+      <SH>The Scarcity Relay — Which Input Is the Bottleneck Now</SH>
+      <ScarcityRelay />
     </ComputeSection>
 
     <ComputeSection id="prices" title="GPU prices" {...S}

@@ -50,6 +50,8 @@ import { createKalshiGpu } from './server/kalshiGpu.js'
 import { createBullCase } from './server/bullCase.js'
 import { createKwhLadder } from './server/kwhLadder.js'
 import { createCapabilityPace } from './server/capabilityPace.js'
+import { createBeyondCoding } from './server/beyondCoding.js'
+import { createScarcityRelay } from './server/scarcityRelay.js'
 import { createPolymarketGpu } from './server/polymarketGpu.js'
 import { createJevonsTracker } from './server/jevonsTracker.js'
 import { createAiLabor } from './server/aiLabor.js'
@@ -3991,11 +3993,14 @@ export default defineConfig({
         const aiDollars = createAiDollars({ dir: __dirname, research: researchDb })
         reRoute('/api/ai-dollars', () => aiDollars.get())
         // AI Economy → Models & Labs and Tokens (server/bullCase.js): a bull-case letter's revenue glide path and spend-per-person ladder, beside the dollar ledger and Ramp
-        const bullCase = createBullCase({ research: researchDb, feeds: { ramp: () => rampAi.get() } })
+        const bullCase = createBullCase({ research: researchDb, feeds: { ramp: () => rampAi.get(), guru: slug => guruTracker.manager(slug) } })
         reRoute('/api/bull-case', () => bullCase.get())
         // AI Economy → Models & Labs (server/capabilityPace.js): the public capability frontier (Epoch's index) as a pace, in the unit a bull-case letter forecasts in
         const capabilityPace = createCapabilityPace({ dir: __dirname, research: researchDb })
         reRoute('/api/capability-pace', () => capabilityPace.get())
+        // AI Economy → Tokens (server/beyondCoding.js): how much of AI use is still software: OpenRouter's largest apps by kind, and Claude chat by job category
+        const beyondCoding = createBeyondCoding({ dir: __dirname, research: researchDb, feeds: { weekTokens: async () => { const h = await getRankingsWithHistory(), d = (h.completeDates || []).at(-1); return h.rows.filter(r => r.date === d).reduce((a, r) => a + (r.total_prompt_tokens || 0) + (r.total_completion_tokens || 0), 0) } } })
+        reRoute('/api/beyond-coding', () => beyondCoding.get())
         // AI Economy → Memory (server/memoryPrices.js): the spot archive as a board, dollars per GB, DDR4 against DDR5, with hand-kept HBM and contract figures
         const memoryPrices = createMemoryPrices({ dir: __dirname, feed: () => getMemoryPrices(), research: researchDb, env, UA: 'econ-dashboard (personal research)' })
         reRoute('/api/memory-prices', () => memoryPrices.get())
@@ -4035,6 +4040,9 @@ export default defineConfig({
         // AI Economy → Compute → GPU economics (server/kwhLadder.js): what a kWh earns at each layer (power, hosting, GPU owner, lab), against a bull-case letter's figure
         const kwhLadder = createKwhLadder({ research: researchDb, feeds: { gpuEconomics: () => gpuEconomics.get(), polymarket: () => polymarketGpu.get(), jevons: () => jevonsTracker.get() } })
         reRoute('/api/kwh-ladder', () => kwhLadder.get())
+        // AI Economy → Compute → Shortage or glut (server/scarcityRelay.js): which input is the bottleneck now, and where spot has broken from contract
+        const scarcityRelay = createScarcityRelay({ research: researchDb, feeds: { computeBalance: () => computeBalance.get(), gpuEconomics: () => gpuEconomics.get(), memoryPrices: () => memoryPrices.get(), polymarket: () => polymarketGpu.get() } })
+        reRoute('/api/scarcity-relay', () => scarcityRelay.get())
         const tensions = createTensions({
           fetchFredSeries, UA, dir: __dirname, EIA_KEY,
           markets: predictionMarkets,
@@ -4045,6 +4053,8 @@ export default defineConfig({
             kalecki: () => fetchKalecki(), longRun: () => longRun.get(), machine: () => machine.get(), sfc: () => sfcModel.get(),
             tightening: () => tightening.get(), tokenEstimates: () => tokenEstimates.get(), tokenSpot: () => tokenSpot.get(),
             tradeFlows: () => tradeFlows.get(), usPulse: () => usPulse.get(),
+            bullCase: () => bullCase.get(), capabilityPace: () => capabilityPace.get(), kwhLadder: () => kwhLadder.get(), beyondCoding: () => beyondCoding.get(),
+            scarcityRelay: () => scarcityRelay.get(), jevons: () => jevonsTracker.get(), polymarketGpu: () => polymarketGpu.get(),
           },
         })
         reRoute('/api/tensions', req => tensions.get(req))
