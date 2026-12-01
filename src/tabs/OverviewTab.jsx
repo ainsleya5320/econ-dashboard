@@ -9,6 +9,7 @@ import { EarningsWeekAhead } from "./stocks/ResearchPanels.jsx";
 import { chainModel, chainHeadline } from "./AIEconomyTab.jsx";
 import { ValuationLensesCard, useDamodaranMonthly, damPct, damColor } from "../components/MarketFairValue.jsx";
 import RegimeSummary from "./RegimeSummary.jsx";
+import ConditionsSummary from "./ConditionsSummary.jsx";
 
 // ============================================================================
 // COCKPIT — "terminal" layout (2026-09 revamp, option A)
@@ -740,6 +741,9 @@ function OverviewTab({ fmpKey, onNavigate, onOpen, onTicker }) {
 
         {/* Regime: one card summarising the Regime Map page (four markets read together, the Fed turn, analogs) */}
         <RegimeSummary erp={erp} onOpen={onOpen} />
+
+        {/* Liquidity and financial conditions: one card summarising Rates & Fed → Liquidity (the plumbing, conditions, what is doing it beyond rates) */}
+        <ConditionsSummary onOpen={onOpen} />
 
         {/* Rates strip */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(150px, 100%), 1fr))", gap: 8 }}>

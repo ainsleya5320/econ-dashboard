@@ -1,7 +1,7 @@
 // ============================================================================
 // LIQUIDITY — U.S. Economy → Rates & Fed → Liquidity: is money expanding or
 // contracting, where, and how fast? Read from the source of money outward, in
-// six layers, each gauge graded expanding, neutral or contracting by a rule
+// seven layers, each gauge graded expanding, neutral or contracting by a rule
 // printed beside it, then one composite and its rate of change.
 //   central bank   net liquidity (assets less the Treasury's account and all
 //                  reverse repos), reserves as a share of bank assets, the
@@ -14,14 +14,37 @@
 //   Treasuries     the term premium, and realized 10-year volatility
 //   credit         investment-grade, high-yield and Baa spreads; the Chicago
 //                  Fed's financial conditions index
+//   conditions     what the Fed reads besides the plumbing: its own financial
+//                  conditions index (FCI-G), the OFR's daily stress index, the
+//                  Chicago Fed's leverage and risk subindexes, the VIX, and
+//                  hedge-fund leverage (Form PF, with the dealer survey)
 //   global         the dollar, and the Fed, ECB and Bank of Japan balance
 //                  sheets in dollars
 // The composite is the average of the flow gauges' 13-week moves, each scored
 // against its own past three years and signed so that + means easier; its
 // 13-week change is the impulse. A lead test sets it against the S&P 500's
 // next 13 and 26 weeks. Only data available at each week is used.
-// All FRED, through the shared cache (no keys beyond FRED's). The S&P 500 is
-// read from the Four markets price file when present, else FRED's SP500.
+// Mostly FRED, through the shared cache (no keys beyond FRED's). Three public
+// files that FRED does not carry are read once a day and kept in the
+// gitignored liquidity-extra.json: the Fed's FCI-G (monthly csv), the Office of
+// Financial Research's stress index (daily csv) and its Hedge Fund Monitor
+// (quarterly Form PF and dealer-survey series). The S&P 500 is read from the
+// Four markets price file when present, else FRED's SP500.
+//
+// A reading that has not been published for the newest week is carried for up
+// to four weeks (tailFill) and graded on its last value, with `lag` saying how
+// many weeks old it is; before this a holiday week or a cold cache left a
+// third of the board ungraded. A build with more than three lagging gauges is
+// kept ten minutes, not six hours, so the board recovers once FRED answers.
+//
+// `summary` is the Cockpit's read (ConditionsSummary.jsx), in the two senses of
+// "liquidity": the plumbing (are reserves still ample: overnight rates against
+// the Fed's own, the buffers, the backstops) and financial conditions (are
+// markets extending credit and leverage). Each side counts its gauges; the
+// plumbing is calm, tightening, tight or strained on the share reading scarce
+// (a quarter, a half, three quarters), and
+// conditions are read as a level (loose, average, tight) and a direction.
+// `fci` splits the Fed's index into what rates did and what markets did.
 // The Tightening monitor keeps its own board (auctions, foreign buyers) and
 // links here; the net-liquidity chart lives here, moved from Fed balance sheet.
 // ============================================================================
@@ -46,7 +69,16 @@ const FRED = {
   M2SL: [330, 80], CPIAUCSL: [330, 80], TOTLL: [1400, 12], DPSACBW027SBOG: [1400, 12], DRTSCILM: [140, 100],
   THREEFYTP10: [7000, 7], DGS10: [7000, 7], BAMLC0A0CM: [1200, 7], BAMLH0A0HYM2: [1200, 7], BAA10Y: [7000, 7], NFCI: [1400, 10],
   DTWEXBGS: [5500, 7], ECBASSETSW: [1400, 10], DEXUSEU: [7000, 7], JPNASSETS: [330, 80], DEXJPUS: [7000, 7], SP500: [2700, 7],
+  EFFR: [2400, 7], WSHOBL: [1400, 10], NFCILEVERAGE: [1400, 10], NFCIRISK: [1400, 10], VIXCLS: [7000, 7],
 }
+// series FRED does not carry: name → how stale a value may be when sampled weekly (days). Form PF arrives about five months late.
+const EXTRA = { FCIG: 120, OFRFSI: 7, HFLEV: 330, HFLEVCHG: 330, SCOOSHF: 220 }
+// which outside series a gauge reads, so its true date can be shown (these are carried for months)
+const THROUGH = { fciG: 'FCIG', ofrFsi: 'OFRFSI', hfLeverage: 'HFLEV', dealerLeverage: 'SCOOSHF' }
+const URL_FCIG = 'https://www.federalreserve.gov/econres/notes/feds-notes/fci_g_public_monthly_3yr.csv'
+const URL_OFRFSI = 'https://www.financialresearch.gov/financial-stress-index/data/fsi.csv'
+const URL_HF = 'https://data.financialresearch.gov/hf/v1/series/timeseries?mnemonic='
+const HF = { HFLEV: 'FPF-ALLQHF_GAVN10_LEVERAGERATIO_AVERAGE', SCOOSHF: 'SCOOS-NET_HF_LEVERAGEUSE' }
 const MIL = 1 / 1000
 
 export const LAYERS = [
@@ -55,6 +87,7 @@ export const LAYERS = [
   ['credit-creation', 'Money and bank credit', 'Where the banking system turns reserves into loans and deposits.'],
   ['treasuries', 'Treasury market', 'Whether the deepest market in the world is absorbing supply smoothly.'],
   ['credit', 'Credit markets', 'What borrowers pay over Treasuries, and broad financial conditions.'],
+  ['conditions', 'Financial conditions and leverage', 'What the Fed reads besides the plumbing: broad conditions, stress, and how much leverage markets are running.'],
   ['global', 'Global dollar', 'The dollar and the three largest central banks, in dollars.'],
 ]
 
@@ -81,6 +114,10 @@ export const GAUGES = [
     x: w => w.WSHOTSL.map((v, i) => (fin(v) && fin(w.WSHOMCB[i]) ? (v + w.WSHOMCB[i]) * MIL : null)),
     says: ['The Fed is adding securities.', 'Holdings are roughly steady.', 'The Fed is letting securities run off its balance sheet (quantitative tightening).'],
     home: 'Fed balance sheet' },
+  { id: 'billBuying', layer: 'central', label: 'Treasury bills the Fed holds (reserve purchases)', unit: '$bn', kind: 'flow', sign: 1, composite: false, fmt: 'bn', chg: 'diff',
+    x: w => w.WSHOBL.map(v => (fin(v) ? v * MIL : null)),
+    says: ['The Fed is buying bills, which adds reserves.', 'Bill holdings are roughly steady.', 'The Fed\'s bill holdings are falling.'],
+    home: 'Fed balance sheet' },
   { id: 'facilities', layer: 'central', label: 'Emergency facilities in use', unit: '$bn', kind: 'level', fmt: 'bn',
     x: w => w.WLCFLPCL.map((v, i) => { const parts = [fin(v) ? v * MIL : 0, fin(w.SWPT[i]) ? w.SWPT[i] * MIL : 0, fin(w.RPONTTLD_max4[i]) ? w.RPONTTLD_max4[i] : 0]; return fin(v) ? parts.reduce((s, x) => s + x, 0) : null }),
     grade: v => (v >= 25 ? 'contracting' : v >= 8 ? 'neutral' : 'expanding'), rule: 'Discount window, dollar swap lines and the largest standing-repo take-up of the past four weeks, added. Over $25bn: someone needs the lender of last resort. Under $8bn: background use.',
@@ -91,6 +128,11 @@ export const GAUGES = [
     grade: v => (v <= -5 ? 'expanding' : v > 2 ? 'contracting' : 'neutral'), rule: 'Repo below the reserve rate by 5bp or more: cash is plentiful. Above it by more than 2bp: cash is scarce enough that lenders can charge more than the Fed pays.',
     says: ['Overnight cash is plentiful: it lends below what the Fed pays banks.', 'Overnight cash is close to the Fed\'s rate: balanced.', 'Overnight cash costs more than the Fed pays on reserves: reserves are getting scarce.'],
     home: 'Tightening monitor' },
+  { id: 'effrIorb', layer: 'money', label: 'Fed funds against the rate paid on reserves', unit: 'bp', kind: 'level', fmt: 'bp',
+    x: w => w.EFFR.map((v, i) => { const floor = fin(w.IORB[i]) ? w.IORB[i] : w.IOER[i]; return fin(v) && fin(floor) ? (v - floor) * 100 : null }),
+    grade: v => (v <= -6 ? 'expanding' : v >= -3 ? 'contracting' : 'neutral'), rule: 'Fed funds 6bp or more under the reserve rate: banks have reserves to spare. Within 3bp of it: banks are bidding for reserves, the spillover from repo the Fed watches for (the gap closed this way in late 2019 and late 2025).',
+    says: ['Fed funds trades well under the reserve rate: reserves are plentiful.', 'Fed funds is drifting up toward the reserve rate.', 'Fed funds has closed on the reserve rate: banks are bidding for reserves.'],
+    home: 'here' },
   { id: 'repoDispersion', layer: 'money', label: 'Repo rate spread, 99th less 1st percentile', unit: 'bp', kind: 'flow', sign: -1, composite: true, fmt: 'bp', chg: 'diff',
     x: w => w.SOFR99.map((v, i) => (fin(v) && fin(w.SOFR1[i]) ? (v - w.SOFR1[i]) * 100 : null)),
     says: ['Repo rates are converging: every borrower pays about the same.', 'Little changed.', 'Repo rates are spreading out: some borrowers are paying up for cash.'],
@@ -135,6 +177,34 @@ export const GAUGES = [
   { id: 'nfci', layer: 'credit', label: 'Chicago Fed financial conditions', unit: 'index', kind: 'flow', sign: -1, composite: true, fmt: 'idx', chg: 'diff', x: w => w.NFCI,
     says: ['Financial conditions are loosening.', 'Little changed.', 'Financial conditions are tightening.'],
     home: 'Tightening monitor' },
+  { id: 'fciG', layer: 'conditions', label: 'The Fed\'s financial conditions index (FCI-G)', unit: 'pp of growth', kind: 'level', fmt: 'idx', x: w => w.FCIG,
+    grade: v => (v <= -0.25 ? 'expanding' : v >= 0.25 ? 'contracting' : 'neutral'), rule: 'Fed staff\'s estimate of what financial conditions add to or take from GDP growth over the next year, in percentage points, from seven variables. Below −0.25: a tailwind. Above +0.25: a headwind. Monthly.',
+    says: ['Financial conditions are a tailwind to growth.', 'Financial conditions are roughly neutral for growth.', 'Financial conditions are a headwind to growth.'],
+    home: 'here' },
+  { id: 'ofrFsi', layer: 'conditions', label: 'Market stress (OFR index)', unit: 'index', kind: 'level', fmt: 'idx', x: w => w.OFRFSI,
+    grade: v => (v <= -1 ? 'expanding' : v >= 0.5 ? 'contracting' : 'neutral'), rule: 'Office of Financial Research, daily, from 33 market measures of credit, equity valuation, funding, safe assets and volatility. Zero is average stress. Below −1: calm. Above +0.5: stress is building.',
+    says: ['Market stress is well below average.', 'Market stress is near average.', 'Market stress is above average.'],
+    home: 'here' },
+  { id: 'nfciLeverage', layer: 'conditions', label: 'Leverage conditions (Chicago Fed subindex)', unit: 'index', kind: 'level', fmt: 'idx', x: w => w.NFCILEVERAGE,
+    grade: v => (v <= -0.25 ? 'expanding' : v >= 0.25 ? 'contracting' : 'neutral'), rule: 'The leverage part of the Chicago Fed index: debt and equity measures. Zero is average; below −0.25 leverage is easier to get than usual, above +0.25 harder.',
+    says: ['Leverage is easier to come by than usual.', 'Leverage conditions are about average.', 'Leverage is harder to come by than usual.'],
+    home: 'here' },
+  { id: 'nfciRisk', layer: 'conditions', label: 'Risk conditions (Chicago Fed subindex)', unit: 'index', kind: 'level', fmt: 'idx', x: w => w.NFCIRISK,
+    grade: v => (v <= -0.25 ? 'expanding' : v >= 0.25 ? 'contracting' : 'neutral'), rule: 'The risk part of the Chicago Fed index: volatility and funding risk in the financial sector. Zero is average; negative is calmer than usual.',
+    says: ['Volatility and funding risk are below average.', 'Risk measures are about average.', 'Volatility and funding risk are above average.'],
+    home: 'here' },
+  { id: 'vix', layer: 'conditions', label: 'Stock volatility expected (VIX)', unit: 'index', kind: 'level', fmt: 'idx', x: w => w.VIXCLS,
+    grade: v => (v < 16 ? 'expanding' : v > 24 ? 'contracting' : 'neutral'), rule: 'Under 16: calm, which lets leveraged investors carry more. Over 24: risk limits bind and positions get cut.',
+    says: ['Volatility is low: risk limits are loose.', 'Volatility is in its usual range.', 'Volatility is high: risk limits are binding.'],
+    home: 'Options' },
+  { id: 'hfLeverage', layer: 'conditions', label: 'Leverage of the ten largest hedge funds', unit: '× net assets', kind: 'level', fmt: 'idx', x: w => w.HFLEV, basis: w => w.HFLEVCHG,
+    grade: v => (v >= 1 ? 'expanding' : v <= -1 ? 'contracting' : 'neutral'), rule: 'Form PF, quarterly and about five months late: gross assets over net assets, averaged over the ten largest funds. Graded on the change from the quarter before: up a turn or more is leverage building, down a turn or more is deleveraging. The Fed sees this through the same fogged window.',
+    says: ['The largest hedge funds added leverage in the latest quarter on file.', 'Little changed in the latest quarter on file.', 'The largest hedge funds cut leverage in the latest quarter on file.'],
+    home: 'here' },
+  { id: 'dealerLeverage', layer: 'conditions', label: 'Dealers seeing hedge funds use more leverage (net share)', unit: '%', kind: 'level', fmt: 'pctpt', x: w => w.SCOOSHF,
+    grade: v => (v >= 10 ? 'expanding' : v <= -10 ? 'contracting' : 'neutral'), rule: 'The Fed\'s quarterly survey of dealers\' credit officers: the share reporting hedge funds used more leverage over the quarter, less the share reporting less. +10 or more: leverage building. −10 or less: deleveraging.',
+    says: ['More dealers see hedge funds adding leverage than cutting it.', 'Dealers see little change in hedge-fund leverage.', 'More dealers see hedge funds cutting leverage than adding it.'],
+    home: 'here' },
   { id: 'dollar', layer: 'global', label: 'Broad dollar', unit: 'index', kind: 'flow', sign: -1, composite: true, fmt: 'idx', chg: 'pct', x: w => w.DTWEXBGS,
     says: ['A weaker dollar eases dollar funding for the rest of the world.', 'Little changed.', 'A stronger dollar tightens dollar funding for the rest of the world.'],
     home: 'International' },
@@ -173,19 +243,55 @@ export function maxOver(daily, weeks, days = 28) {
   return out
 }
 
+// carry the last reading over a gap at the END of a series, at most `max` weeks (a release that is late, not a series that stopped)
+export function tailFill(x, max = 4) {
+  let k = x.length - 1
+  while (k >= 0 && !fin(x[k])) k--
+  if (k < 0 || k === x.length - 1 || x.length - 1 - k > max) return x
+  const out = x.slice()
+  for (let j = k + 1; j < out.length; j++) out[j] = x[k]
+  return out
+}
+const lastIdxOf = x => { for (let k = x.length - 1; k >= 0; k--) if (fin(x[k])) return k; return -1 }
+
+const PLUMBING = ['sofrIorb', 'effrIorb', 'repoDispersion', 'reserveShare', 'rrpBuffer', 'facilities', 'billBuying', 'tga']
+const CONDITIONS = { level: ['fciG', 'ofrFsi', 'nfciLeverage', 'nfciRisk', 'vix'], direction: ['nfci', 'hySpread', 'igSpread', 'dollar', 'rateVol'], leverage: ['hfLeverage', 'dealerLeverage'] }
+// the Cockpit's two reads from graded gauges ('contracting' is scarce / tight, 'expanding' ample / loose)
+export function summarize(gauges) {
+  const by = Object.fromEntries(gauges.map(g => [g.id, g])), pick = ids => ids.map(id => by[id]).filter(g => g && g.grade !== 'none')
+  const tally = gs => ({ n: gs.length, tight: gs.filter(g => g.grade === 'contracting').length, easy: gs.filter(g => g.grade === 'expanding').length })
+  const p = tally(pick(PLUMBING)), lv = tally(pick(CONDITIONS.level)), dr = tally(pick(CONDITIONS.direction)), lev = pick(CONDITIONS.leverage)
+  const plumbing = !p.n ? 'unread' : p.tight / p.n >= 0.75 ? 'strained' : p.tight / p.n >= 0.5 ? 'tight' : p.tight / p.n >= 0.25 ? 'tightening' : 'calm'
+  const level = !lv.n ? 'unread' : lv.tight > lv.easy && lv.tight / lv.n >= 0.4 ? 'tight' : lv.easy > lv.tight && lv.easy / lv.n >= 0.4 ? 'loose' : 'average'
+  const direction = !dr.n ? 'unread' : dr.tight - dr.easy >= 2 ? 'tightening' : dr.easy - dr.tight >= 2 ? 'loosening' : 'steady'
+  return { plumbing: { verdict: plumbing, ...p, ids: PLUMBING.filter(id => by[id]) }, conditions: { level, direction, levelCount: lv, directionCount: dr, ids: [...CONDITIONS.level, ...CONDITIONS.direction, ...CONDITIONS.leverage].filter(id => by[id]) },
+    leverage: lev.map(g => ({ id: g.id, grade: g.grade })) }
+}
+
+// the Fed's index, latest month: what the rate terms contribute and what the market terms do
+export function fciSplit(rows) {
+  const r = (rows || []).filter(x => fin(x.total)).at(-1)
+  if (!r) return null
+  const rates = ['FFR', '10Yr Treasury', 'Mortgage Rate'], parts = Object.entries(r.parts).filter(([, v]) => fin(v))
+  const sum = keep => rnd(parts.filter(([k]) => keep(k)).reduce((a, [, v]) => a + v, 0), 3)
+  return { d: r.d, total: rnd(r.total, 3), rates: sum(k => rates.includes(k)), markets: sum(k => !rates.includes(k)), parts: Object.fromEntries(parts.map(([k, v]) => [k, rnd(v, 3)])) }
+}
+
 const gradeFlow = z => (!fin(z) ? 'none' : z >= 0.5 ? 'expanding' : z <= -0.5 ? 'contracting' : 'neutral')
 
 // all weekly inputs → each gauge's history, grades and the composite
 export function buildLiquidity(w, weeks) {
   const n = weeks.length, i = n - 1
   const gauges = GAUGES.map(g => {
-    const x = g.x(w)
+    const raw = g.x(w), x = tailFill(raw), last = lastIdxOf(raw)
     const mv = g.kind === 'flow' ? move13(x, g.chg) : null
     const zs = g.kind === 'flow' ? zscore(mv).map(v => (fin(v) ? v * g.sign : null)) : null
     // a level gauge enters the composite through its 13-week change in level (a year-on-year rate rising is easing)
     const compZ = g.composite ? (g.kind === 'flow' ? zs : zscore(change(x, 13, 'diff'))) : null
-    const gradeAt = k => (g.kind === 'flow' ? gradeFlow(zs[k]) : fin(x[k]) ? g.grade(x[k]) : 'none')
-    return { g, x, mv, zs, compZ, gradeAt }
+    // a level gauge is graded on its own value, or on `basis` where it names one (a quarterly figure graded on its change)
+    const basis = g.basis ? tailFill(g.basis(w)) : x
+    const gradeAt = k => (g.kind === 'flow' ? gradeFlow(zs[k]) : fin(basis[k]) ? g.grade(basis[k]) : 'none')
+    return { g, x, mv, zs, compZ, gradeAt, basis: g.basis ? basis : null, last, lag: last >= 0 ? n - 1 - last : null }
   })
   const composite = weeks.map((_, k) => { const v = gauges.filter(q => q.compZ).map(q => q.compZ[k]).filter(fin); return v.length >= 5 ? mean(v) : null })
   const impulse = composite.map((v, k) => (k >= 13 && fin(v) && fin(composite[k - 13]) ? v - composite[k - 13] : null))
@@ -210,13 +316,34 @@ export function createLiquidity({ dir, fred, now = () => Date.now() }) {
   let cache = null, inflight = null
   const spyFromFourMarkets = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'cross-asset-prices.json'), 'utf8'))?.symbols?.SPY || null } catch { return null } }
 
+  const EXTRA_FILE = path.join(dir, 'liquidity-extra.json')
+  const csv = text => String(text || '').trim().split(/\r?\n/).map(l => l.split(','))
+  // the files FRED does not carry, once a day; whatever was read last stands in when one cannot be reached
+  async function extra() {
+    let store = { fetched: 0, series: {}, fci: [], stress: null }
+    try { store = JSON.parse(fs.readFileSync(EXTRA_FILE, 'utf8')) } catch { /* first run */ }
+    if (store.fetched && now() - store.fetched < 24 * H) return store
+    const text = async url => { const r = await fetch(url, { headers: { 'User-Agent': 'econ-dashboard (personal research)' }, signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`${r.status}`); return r.text() }
+    const errors = []
+    await Promise.all([
+      text(URL_FCIG).then(t => { const rows = csv(t), head = rows[0]; store.fci = rows.slice(1).filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r[0])).map(r => ({ d: r[0], total: Number(r[1]), parts: Object.fromEntries(head.slice(2).map((k, i) => [k.trim(), Number(r[i + 2])])) })); store.series.FCIG = store.fci.map(r => ({ d: r.d, v: r.total })) }).catch(e => errors.push(`FCI-G ${e.message}`)),
+      text(URL_OFRFSI).then(t => { const rows = csv(t), head = rows[0].map(k => k.trim()), body = rows.slice(1).filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r[0])); store.series.OFRFSI = body.map(r => ({ d: r[0], v: Number(r[1]) })).filter(p => fin(p.v)); const l = body.at(-1); store.stress = l ? { d: l[0], total: Number(l[1]), parts: Object.fromEntries(head.slice(2, 7).map((k, i) => [k, Number(l[i + 2])])) } : null }).catch(e => errors.push(`OFR stress index ${e.message}`)),
+      ...Object.entries(HF).map(([name, m]) => text(URL_HF + m).then(t => { store.series[name] = JSON.parse(t).filter(p => fin(p[1])).map(p => ({ d: p[0], v: p[1] })) }).catch(e => errors.push(`${name} ${e.message}`))),
+    ])
+    if (store.series.HFLEV?.length) store.series.HFLEVCHG = store.series.HFLEV.slice(1).map((p, k) => ({ d: p.d, v: rnd(p.v - store.series.HFLEV[k].v, 3) }))
+    store.errors = errors
+    if (errors.length < 4) { store.fetched = now(); try { fs.writeFileSync(EXTRA_FILE, JSON.stringify(store)) } catch { /* keep going without the file */ } }
+    return store
+  }
+
   async function build() {
-    const ids = Object.keys(FRED), got = await Promise.all(ids.map(id => fred(id, FRED[id][0]).catch(() => [])))
+    const ids = Object.keys(FRED), [X, ...got] = await Promise.all([extra().catch(() => ({ series: {}, fci: [], stress: null, errors: ['the outside files could not be read'] })), ...ids.map(id => fred(id, FRED[id][0]).catch(() => []))])
     const F = Object.fromEntries(ids.map((id, k) => [id, got[k] || []]))
     const end = [F.WALCL.at(-1)?.d, F.DGS10.at(-1)?.d].filter(Boolean).sort().at(-1)
     const weeks = fridays(START, end)
     const w = {}
     for (const id of ids) w[id] = onWeeks(F[id], weeks, FRED[id][1])
+    for (const [name, stale] of Object.entries(EXTRA)) w[name] = onWeeks(X.series?.[name] || [], weeks, stale)
     w.rateVol = realizedVol(F.DGS10, weeks)
     w.RPONTTLD_max4 = maxOver(F.RPONTTLD, weeks)
     const L = buildLiquidity(w, weeks), i = L.i
@@ -224,14 +351,15 @@ export function createLiquidity({ dir, fred, now = () => Date.now() }) {
     const lead = leadTest(L.composite, spx)
 
     const fmtAsOf = (id) => F[id]?.at(-1)?.d || null
-    const gauges = L.gauges.map(({ g, x, mv, zs, gradeAt }) => {
-      const grade = gradeAt(i), lastIdx = (() => { for (let k = i; k >= 0; k--) if (fin(x[k])) return k; return -1 })()
+    const gauges = L.gauges.map(({ g, x, mv, zs, gradeAt, basis, last, lag }) => {
+      const grade = gradeAt(i), lastIdx = last
       const shown = k => rnd(x[k], g.fmt === 'bn' ? 1 : 3)
       return { id: g.id, layer: g.layer, label: g.label, unit: g.unit, kind: g.kind, fmt: g.fmt, chgHow: g.chg || null,
         value: lastIdx >= 0 ? shown(lastIdx) : null, asOf: lastIdx >= 0 ? weeks[lastIdx] : null,
-        change13: g.kind === 'flow' ? rnd(mv[lastIdx], 4) : lastIdx >= 13 && fin(x[lastIdx - 13]) ? rnd(x[lastIdx] - x[lastIdx - 13], 3) : null,
+        change13: basis ? rnd(basis[lastIdx], 3) : g.kind === 'flow' ? rnd(mv[lastIdx], 4) : lastIdx >= 13 && fin(x[lastIdx - 13]) ? rnd(x[lastIdx] - x[lastIdx - 13], 3) : null,
+        changeOver: basis ? 'the quarter before' : '13 weeks', through: THROUGH[g.id] ? X.series?.[THROUGH[g.id]]?.at(-1)?.d || null : null,
         change52: lastIdx >= 52 && fin(x[lastIdx - 52]) ? (g.chg === 'pct' && x[lastIdx - 52] > 0 ? rnd(x[lastIdx] / x[lastIdx - 52] - 1, 4) : rnd(x[lastIdx] - x[lastIdx - 52], 3)) : null,
-        z: g.kind === 'flow' ? rnd(zs[lastIdx], 2) : null, grade, composite: !!g.composite,
+        z: g.kind === 'flow' ? rnd(zs[lastIdx], 2) : null, grade, lag, composite: !!g.composite,
         says: grade === 'none' ? null : g.says[grade === 'expanding' ? 0 : grade === 'neutral' ? 1 : 2],
         rule: g.rule || (g.kind === 'flow' ? `Graded on the 13-week ${g.chg === 'pct' ? 'percentage change' : 'change'} against its own past three years: half a typical move or more ${g.sign > 0 ? 'up' : 'down'} is expanding, the same the other way contracting.` : null),
         home: g.home, series: weeks.slice(-156).map((d, k) => [d, shown(i - 155 + k)]),
@@ -250,7 +378,8 @@ export function createLiquidity({ dir, fred, now = () => Date.now() }) {
     return {
       built: new Date(now()).toISOString(), asOf: weeks[i], verdict, composite: rnd(comp, 3), impulse: rnd(imp, 3),
       counts: { expanding: cnt('expanding'), neutral: cnt('neutral'), contracting: cnt('contracting'), graded: all.length },
-      layers, gauges,
+      layers, gauges, lagging: gauges.filter(g => g.lag > 0).length,
+      summary: summarize(gauges), fci: fciSplit(X.fci), stress: X.stress || null, extraErrors: X.errors || [],
       history: weeks.map((d, k) => [d, rnd(L.composite[k], 3), rnd(L.impulse[k], 3), rnd(spx[k], 2)]).filter(r => fin(r[1]) || fin(r[3])),
       netLiquidity: weeks.map((d, k) => [d, rnd(net[k], 1), rnd(w.WRESBAL[k] * MIL, 1), rnd(w.WTREGEN[k] * MIL, 1), rnd(w.WLRRAL[k] * MIL, 1), rnd(w.WALCL[k] * MIL, 1)]).filter(r => fin(r[1])),
       lead, spxSource: spyDaily?.length ? 'SPY closes (Four markets price file)' : 'FRED SP500 (ten years)',
@@ -262,12 +391,13 @@ export function createLiquidity({ dir, fred, now = () => Date.now() }) {
         'Repo spread before 2021 uses the rate on excess reserves, the reserve rate\'s predecessor. Bank of Japan assets are monthly and carried forward; ECB and BoJ are converted at each week\'s exchange rate, so a dollar rally shrinks them.',
         'The lead test is correlation and returns by band over overlapping windows since the composite starts: suggestive, not proof.',
       ],
-      source: 'FRED: Federal Reserve H.4.1 and H.8, New York Fed reference rates, Treasury, ICE BofA, Moody\'s, Chicago Fed, ECB, Bank of Japan, BLS',
+      source: 'FRED: Federal Reserve H.4.1 and H.8, New York Fed reference rates, Treasury, ICE BofA, Moody\'s, Chicago Fed, Cboe, ECB, Bank of Japan, BLS; Federal Reserve Board (FCI-G); Office of Financial Research (Financial Stress Index, Hedge Fund Monitor: Form PF and the dealer survey)',
     }
   }
 
   async function get() {
-    if (cache && now() - cache.ts < 6 * H) return cache.out
+    // a build made while releases were late or the FRED cache was cold is kept ten minutes, so the board recovers
+    if (cache && now() - cache.ts < (cache.out.lagging > 3 ? H / 6 : 6 * H)) return cache.out
     if (!inflight) inflight = build().then(out => { cache = { ts: now(), out }; return out }).finally(() => { inflight = null })
     return inflight
   }

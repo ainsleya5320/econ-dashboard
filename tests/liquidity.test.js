@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { realizedVol, maxOver, buildLiquidity, leadTest, GAUGES, LAYERS } from '../server/liquidity.js'
+import { realizedVol, maxOver, buildLiquidity, leadTest, tailFill, summarize, fciSplit, GAUGES, LAYERS } from '../server/liquidity.js'
 import { fridays } from '../server/crossAsset.js'
 
 test('realized volatility is the standard deviation of the last 20 daily changes, in basis points', () => {
@@ -29,6 +29,8 @@ function easing(n) {
     DRTSCILM: series(() => -5), THREEFYTP10: series(k => 1 - k * 0.002 * wob(k)), rateVol: series(k => 6 - k * 0.01 * wob(k)),
     BAMLC0A0CM: series(k => 1.2 - k * 0.001 * wob(k)), BAMLH0A0HYM2: series(k => 4 - k * 0.003 * wob(k)), BAA10Y: series(k => 2 - k * 0.002 * wob(k)), NFCI: series(k => -0.3 - k * 0.002 * wob(k)),
     DTWEXBGS: series(k => 120 / up(k) * wob(k)), ECBASSETSW: series(k => 6e6 * up(k)), DEXUSEU: series(() => 1.1), JPNASSETS: series(k => 7e6 * up(k)), DEXJPUS: series(() => 150),
+    EFFR: series(() => 4.02), WSHOBL: series(k => 2e5 * up(k)), NFCILEVERAGE: series(() => -0.4), NFCIRISK: series(() => -0.5), VIXCLS: series(() => 13),
+    FCIG: series(() => -0.6), OFRFSI: series(() => -2), HFLEV: series(() => 20), HFLEVCHG: series(() => 2), SCOOSHF: series(() => 15),
   })
   return w
 }
@@ -62,4 +64,44 @@ test('the lead test sorts forward returns by composite band', () => {
   assert.equal(t.bands[0].label.startsWith('Easier'), true)
   assert.ok(t.bands[0].median > 0 && t.bands[2].median < 0)
   assert.equal(t.bands[1].weeks, 0)
+})
+
+test('a late release is carried four weeks at most, and only at the end of a series', () => {
+  assert.deepEqual(tailFill([1, 2, null, null]), [1, 2, 2, 2])
+  assert.deepEqual(tailFill([1, null, 3, null]), [1, null, 3, 3])                 // a gap in the middle is left alone
+  assert.deepEqual(tailFill([1, null, null, null, null, null]), [1, null, null, null, null, null])   // five weeks: stopped, not late
+  assert.deepEqual(tailFill([null, null]), [null, null])
+  const x = [1, 2, 3]
+  assert.equal(tailFill(x), x)                                                    // nothing to carry
+})
+
+test('the new gauges grade as their rules say, and a quarterly figure is graded on its change', () => {
+  const n = 260, weeks = fridays('2020-01-03', '2025-12-31').slice(0, n), w = easing(n)
+  let g = Object.fromEntries(buildLiquidity(w, weeks).gauges.map(q => [q.g.id, q.gradeAt(n - 1)]))
+  assert.equal(g.effrIorb, 'expanding')                     // fed funds 8 bp under the reserve rate
+  assert.deepEqual([g.fciG, g.ofrFsi, g.nfciLeverage, g.vix, g.dealerLeverage], ['expanding', 'expanding', 'expanding', 'expanding', 'expanding'])
+  assert.equal(g.hfLeverage, 'expanding')                   // up two turns on the quarter
+  w.HFLEVCHG = w.HFLEVCHG.map(() => -4.5); w.EFFR = w.EFFR.map(() => 4.09); w.VIXCLS = w.VIXCLS.map(() => 30)
+  g = Object.fromEntries(buildLiquidity(w, weeks).gauges.map(q => [q.g.id, q.gradeAt(n - 1)]))
+  assert.deepEqual([g.hfLeverage, g.effrIorb, g.vix], ['contracting', 'contracting', 'contracting'])   // same level of leverage, now a cut; fed funds 1 bp under
+})
+
+test('the Cockpit summary reads the plumbing and conditions separately', () => {
+  const G = (id, grade) => ({ id, grade })
+  const s = summarize([G('sofrIorb', 'contracting'), G('effrIorb', 'contracting'), G('repoDispersion', 'neutral'), G('reserveShare', 'neutral'), G('rrpBuffer', 'contracting'), G('facilities', 'contracting'), G('billBuying', 'expanding'), G('tga', 'neutral'),
+    G('fciG', 'expanding'), G('ofrFsi', 'expanding'), G('nfciLeverage', 'neutral'), G('nfciRisk', 'expanding'), G('vix', 'neutral'),
+    G('nfci', 'contracting'), G('hySpread', 'contracting'), G('igSpread', 'contracting'), G('dollar', 'contracting'), G('rateVol', 'contracting'), G('hfLeverage', 'contracting'), G('dealerLeverage', 'none')])
+  assert.deepEqual([s.plumbing.verdict, s.plumbing.tight, s.plumbing.n], ['tight', 4, 8])              // half read scarce
+  assert.deepEqual([s.conditions.level, s.conditions.direction], ['loose', 'tightening'])              // easy by level, tightening by direction
+  assert.deepEqual(s.leverage, [{ id: 'hfLeverage', grade: 'contracting' }])                           // an ungraded gauge is left out
+  assert.equal(summarize([G('sofrIorb', 'neutral'), G('effrIorb', 'expanding'), G('rrpBuffer', 'contracting'), G('reserveShare', 'neutral')]).plumbing.verdict, 'tightening')   // one in four
+  assert.equal(summarize([G('sofrIorb', 'expanding'), G('effrIorb', 'expanding')]).plumbing.verdict, 'calm')
+  assert.equal(summarize([G('sofrIorb', 'contracting'), G('effrIorb', 'contracting'), G('rrpBuffer', 'contracting'), G('reserveShare', 'contracting')]).plumbing.verdict, 'strained')
+  assert.deepEqual([summarize([]).plumbing.verdict, summarize([]).conditions.level], ['unread', 'unread'])
+})
+
+test('the Fed\'s index splits into what rates did and what markets did', () => {
+  const f = fciSplit([{ d: '2026-09-30', total: -0.5, parts: {} }, { d: '2026-10-30', total: -0.669, parts: { FFR: -0.022, '10Yr Treasury': -0.003, 'Mortgage Rate': 0.117, BBB: -0.016, 'Stock Market': -0.643, 'House Prices': -0.007, Dollar: -0.095 } }])
+  assert.deepEqual([f.d, f.total, f.rates, f.markets], ['2026-10-30', -0.669, 0.092, -0.761])
+  assert.equal(fciSplit([]), null)
 })

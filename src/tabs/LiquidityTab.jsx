@@ -13,7 +13,7 @@ import "./options/OptionsResearch.css";
 // and its 13-week change (the impulse), and a test of whether the composite
 // has led stocks.
 //   header     the verdict, the composite and impulse, and the readings that
-//              matter most; a strip of the six layers that links to each
+//              matter most; a strip of the seven layers that links to each
 //   composite  the composite and impulse since 2002, and the lead test
 //   net liq.   the Fed's assets less the Treasury's account and reverse repos,
 //              moved here from Fed balance sheet (its one home)
@@ -34,7 +34,7 @@ const loadOpen = () => { try { return JSON.parse(localStorage.getItem(STORE) || 
 const saveOpen = o => { try { localStorage.setItem(STORE, JSON.stringify(o)); } catch { /* not remembered */ } };
 const sgn = v => (v > 0 ? "+" : v < 0 ? "−" : "");
 // short names for the summary lines
-const SHORT = { reserveShare: "Reserves / bank assets", rrpBuffer: "Reverse-repo buffer", tga: "Treasury's account", runoff: "Fed securities", facilities: "Emergency facilities", sofrIorb: "SOFR − reserve rate", repoDispersion: "Repo rate spread", repoVolume: "Repo volume", realM2: "Real M2", loans: "Bank loans", deposits: "Deposits", standards: "Banks tightening", termPremium: "Term premium", rateVol: "10-yr volatility", igSpread: "IG spread", hySpread: "HY spread", baa: "Baa spread", nfci: "Chicago Fed conditions", dollar: "Dollar", globalCB: "Fed + ECB + BoJ assets" };
+const SHORT = { reserveShare: "Reserves / bank assets", rrpBuffer: "Reverse-repo buffer", tga: "Treasury's account", runoff: "Fed securities", facilities: "Emergency facilities", sofrIorb: "SOFR − reserve rate", repoDispersion: "Repo rate spread", repoVolume: "Repo volume", realM2: "Real M2", loans: "Bank loans", deposits: "Deposits", standards: "Banks tightening", termPremium: "Term premium", rateVol: "10-yr volatility", igSpread: "IG spread", hySpread: "HY spread", baa: "Baa spread", nfci: "Chicago Fed conditions", dollar: "Dollar", globalCB: "Fed + ECB + BoJ assets", effrIorb: "Fed funds − reserve rate", billBuying: "Fed bill holdings", fciG: "Fed conditions index", ofrFsi: "Market stress (OFR)", nfciLeverage: "Leverage conditions", nfciRisk: "Risk conditions", vix: "VIX", hfLeverage: "Top-10 hedge-fund leverage", dealerLeverage: "Dealers: funds adding leverage" };
 const short = g => SHORT[g.id] || g.label;
 const bnFmt = v => (!fin(v) ? "—" : Math.abs(v) >= 1000 ? `${sgn(v) === "−" ? "−" : ""}$${(Math.abs(v) / 1000).toFixed(2)}T` : `${sgn(v) === "−" ? "−" : ""}$${Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0)}bn`);
 
@@ -148,7 +148,7 @@ export default function LiquidityTab() {
   return (
     <div className="options-research" ref={root} style={{ fontFamily: "inherit" }}>
       <DenseHeader
-        eyebrow="Liquidity · six layers from the Fed outward"
+        eyebrow="Liquidity · seven layers from the Fed outward"
         headline={<>Liquidity is <span style={{ color: vTone }}>{d.verdict.toLowerCase()}</span>: composite {sgn(d.composite)}{Math.abs(d.composite ?? 0).toFixed(2)}, and its 13-week change {sgn(d.impulse)}{Math.abs(d.impulse ?? 0).toFixed(2)}. {d.counts.contracting} of {d.counts.graded} gauges are contracting, {d.counts.expanding} expanding.</>}
         blurb={`Tightening: ${contracting.map(g => short(g)).slice(0, 6).join("; ") || "none"}. Easing: ${expanding.map(g => short(g)).join("; ") || "none"}. Since ${d.history.find(r => fin(r[1]))?.[0].slice(0, 4)}, when the composite was above +0.5 the S&P 500 rose over the next 26 weeks ${Math.round((easy?.up || 0) * 100)}% of the time (median ${((easy?.median || 0) * 100).toFixed(1)}%); below −0.5, ${Math.round((tight?.up || 0) * 100)}% (median ${((tight?.median || 0) * 100).toFixed(1)}%).`}
         meta={<>week of {fmtDay(d.asOf)} · Fed {fmtDay(d.asOfBy.fed)} · SOFR {fmtDay(d.asOfBy.sofr)}<br />M2 {d.asOfBy.m2?.slice(0, 7)} · loan survey {d.asOfBy.standards?.slice(0, 7)} · FRED</>}
