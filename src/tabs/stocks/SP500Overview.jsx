@@ -55,7 +55,7 @@ function ScatterTip({ active, payload, yMode }) {
   );
 }
 
-function SP500Overview({ onSelectStock }) {
+function SP500Overview({ onSelectStock, afterMagic = null }) {
   const [stocks, setStocks] = useState([]);
   const [tenYear, setTenYear] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -136,8 +136,8 @@ function SP500Overview({ onSelectStock }) {
       .sort((a, b) => a.combo - b.combo).slice(0, 15);
   }, [stocks]);
 
-  if (loading) return <div style={{ padding: 50, textAlign: "center", color: "#94a3b8", fontFamily: fonts.heading, fontSize: 14 }}>Loading S&amp;P 500 fundamentals…</div>;
-  if (error || !stocks.length) return <InfoBox color="#F97316">Unable to load S&amp;P 500 data — the screener cache may still be building. Try again in a minute.</InfoBox>;
+  if (loading) return <><div style={{ padding: 50, textAlign: "center", color: "#94a3b8", fontFamily: fonts.heading, fontSize: 14 }}>Loading S&amp;P 500 fundamentals…</div>{afterMagic}</>;
+  if (error || !stocks.length) return <><InfoBox color="#F97316">Unable to load S&amp;P 500 data — the screener cache may still be building. Try again in a minute.</InfoBox>{afterMagic}</>;
 
   const sectors = ["All", ...Object.keys(SECTOR_COLORS).filter(s => stocks.some(x => x.sector === s))];
   const btn = active => ({ padding: "4px 11px", borderRadius: 7, border: `1px solid ${active ? "#818cf8" : "var(--border-subtle)"}`, background: active ? "#818cf8" : "transparent", color: active ? "#0f172a" : "var(--text-secondary)", fontSize: 11, fontWeight: 600, fontFamily: fonts.mono, cursor: "pointer" });
@@ -162,7 +162,7 @@ function SP500Overview({ onSelectStock }) {
     </div>
 
     {/* Valuation map */}
-    <SH>Valuation Map — Every S&amp;P 500 Name</SH>
+    <SH id="stocks-map">Valuation Map — Every S&amp;P 500 Name</SH>
     <div style={{ background: cardBg, border: cardBorder, borderRadius: 14, padding: "14px 16px", marginBottom: 16 }}>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
         <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
@@ -241,7 +241,7 @@ function SP500Overview({ onSelectStock }) {
     </div>
 
     {/* Magic Formula shortlist */}
-    <SH>Cheap × Quality — Magic Formula Top 15</SH>
+    <SH id="stocks-magic">Cheap × Quality — Magic Formula Top 15</SH>
     <div style={{ background: cardBg, border: cardBorder, borderRadius: 14, overflow: "auto", marginBottom: 14 }}>
       <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 640 }}>
         <thead>
@@ -269,7 +269,10 @@ function SP500Overview({ onSelectStock }) {
       </table>
     </div>
 
-    <SH>Concentration — the Biggest Company ÷ GDP</SH>
+    {/* the slot the Stocks home fills with the buyback tracker: after the idea list, before the context */}
+    {afterMagic}
+
+    <SH id="stocks-concentration">Concentration — the Biggest Company ÷ GDP</SH>
     <TopCompanyGdp />
 
     <InfoBox color="#818cf8">

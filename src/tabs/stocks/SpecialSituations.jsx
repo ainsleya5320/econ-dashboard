@@ -10,8 +10,10 @@ import SubViews from "../../components/SubViews.jsx";
 //            merger-securities corner Greenblatt actually likes), post-reorg
 //            equity, rights offerings, self-tenders and special dividends,
 //            insider clusters, activist 13Ds, pre-deal SPACs priced against
-//            trust, buyback authorisations sized against market cap. Every number pulled from a filing
-//            is a regex match and is labelled parsed.
+//            trust. Every number pulled from a filing is a regex match and is
+//            labelled parsed. (Buyback authorisations are read by the same
+//            build but shown on the Stocks home page, src/tabs/stocks/Buybacks.jsx;
+//            Top ideas still scores them and the Deal Book still holds their pins.)
 //   Top ideas  every board scored and ranked in one list (server/specialScore.js):
 //            situation quality, freshness, catalyst, confluence across boards,
 //            less confidence penalties — each point with its reason. The same
@@ -27,7 +29,7 @@ const CAT = {
   rights: { label: "Rights", color: GREEN }, recap: { label: "Recap", color: AMBER }, insider: { label: "Insider", color: VIOLET }, "13D": { label: "13D", color: PINK },
   spac: { label: "SPAC", color: SKY }, buyback: { label: "Buyback", color: YELLOW }, oddlot: { label: "Odd lot", color: CYAN },
 };
-const VIEW_ACCENT = { ideas: GREEN, book: INDIGO, spinoffs: INDIGO, mergers: CYAN, reorg: ORANGE, rights: GREEN, recaps: AMBER, oddlots: CYAN, insider: VIOLET, activist: PINK, spacs: SKY, buybacks: YELLOW };
+const VIEW_ACCENT = { ideas: GREEN, book: INDIGO, spinoffs: INDIGO, mergers: CYAN, reorg: ORANGE, rights: GREEN, recaps: AMBER, oddlots: CYAN, insider: VIOLET, activist: PINK, spacs: SKY };
 const fin = v => v != null && isFinite(v);
 const card = { background: cardBg, border: cardBorder, borderRadius: 14, padding: "12px 14px" };
 const label = { fontSize: 10, color: "#64748b", fontFamily: fonts.mono, letterSpacing: 0.5, textTransform: "uppercase" };
@@ -139,8 +141,8 @@ export default function SpecialSituations({ onSelectStock }) {
   }
 
   const P = d.pipeline;
-  const SQ = d.spacs || [], BB = d.buybacks || [];
-  const PS = P.spacs || {}, PB = P.buybacks || {};
+  const SQ = d.spacs || [];
+  const PS = P.spacs || {};
   const errs = Object.entries(d.status || {}).filter(([, v]) => v !== "ok");
 
   // ── header: the pipeline ──────────────────────────────────────────────────
@@ -150,7 +152,7 @@ export default function SpecialSituations({ onSelectStock }) {
         <div>
           <div style={label}>Special situations · pipeline</div>
           <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--text-primary)", fontFamily: fonts.heading, letterSpacing: -0.3, marginTop: 3 }}>
-            {P.mergers.live} live spreads · {P.spinoffs.pending} spinoffs pending · {P.reorg.emerged90} emerged in 90d · {P.rights.open} rights open · {P.insider.clusters} insider clusters · {PS.belowTrust ?? 0} SPACs below trust · {PB.big ?? 0} buybacks ≥5% of cap
+            {P.mergers.live} live spreads · {P.spinoffs.pending} spinoffs pending · {P.reorg.emerged90} emerged in 90d · {P.rights.open} rights open · {P.insider.clusters} insider clusters · {PS.belowTrust ?? 0} SPACs below trust
           </div>
           <div style={{ fontSize: 10.5, color: SLATE, fontFamily: fonts.mono, marginTop: 4, lineHeight: 1.5 }}>
             Greenblatt&apos;s five situation types plus Suria&apos;s insider and activist signals, surfaced from filings as they land. The boards find candidates; the Deal Book is where the reading and the checklist happen.
@@ -171,7 +173,6 @@ export default function SpecialSituations({ onSelectStock }) {
         {chip("insider clusters", `${P.insider.clusters} of ${P.insider.symbols}`, VIOLET)}
         {chip("13Ds, 30d", `${P.activist.n30} · ${P.activist.board} seek board`, PINK)}
         {chip("SPACs below trust", `${PS.belowTrust ?? 0} of ${PS.searching ?? 0}${fin(PS.medianYield) ? ` · median ${pc(PS.medianYield, 1)} to trust` : ""}`, SKY)}
-        {chip("buybacks ≥5% of cap", `${PB.big ?? 0} · ${PB.withInsiders ?? 0} with insiders buying`, YELLOW)}
       </div>
       {d.newThisWeek.length > 0 && (
         <div style={{ marginTop: 10, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -520,39 +521,6 @@ export default function SpecialSituations({ onSelectStock }) {
     );
   };
 
-  // ── buybacks ──────────────────────────────────────────────────────────────
-  const buybacks = () => {
-    const cols = [["", "left"], ["Company", "left"], ["Filed", "right"], ["Authorisation", "right"], ["% of mkt cap", "right"], ["Mkt cap", "right"], ["Stated", "right"], ["Through", "right"], ["Type", "left"], ["Price", "right"], ["Day", "right"], ["Insiders, 30d", "left"], ["Filing", "right"]];
-    return (
-      <Board cols={cols}
-        intro={<>Suria: a fresh authorisation worth five to ten percent of the market cap is a signal, and one that lands alongside insider buying is a stronger one. Announced is not executed — most programmes run for years and many never finish — so the check is the share count on the next 10-Q cover, net of stock comp.</>}
-        foot="8-Ks announcing an authorised share repurchase programme, 60 days, listed operating companies, Items 8.01 / 7.01 / 2.02 / 1.01. Size parsed from the filing and set against FMP market cap (a week old at most). Insider figures are the same open-market purchases as the Insider board.">
-        {BB.length === 0 && empty(cols.length, "No authorisations in the window.")}
-        {BB.map(r => {
-          const key = String(r.cik);
-          const tone = r.verify ? AMBER : fin(r.pctCap) && r.pctCap >= 10 ? GREEN : fin(r.pctCap) && r.pctCap >= 5 ? AMBER : SLATE;
-          return (
-            <tr key={key} style={rowStyle}>
-              {td(<PinBtn cat="buyback" k={key} fields={{ name: r.name, ticker: r.ticker, url: r.url, dates: [{ label: "through", date: r.expiry }] }} />, DIM, { textAlign: "left" })}
-              {td(<><Dot color={tone} /><Tk t={r.ticker} /><span style={{ marginLeft: 6, color: "#cbd5e1" }}>{r.name.slice(0, 30)}</span></>, "#cbd5e1", { textAlign: "left" })}
-              {td(fd(r.filed))}
-              {td(fin(r.usd) ? usd(r.usd) : fin(r.shares) ? `${(r.shares / 1e6).toFixed(1)}M sh` : "—")}
-              {td(<>{fin(r.pctCap) ? `${r.pctCap.toFixed(1)}%` : "—"}{r.verify && <Pill color={AMBER}>verify</Pill>}</>, tone)}
-              {td(usd(r.mcap))}
-              {td(fin(r.statedPct) ? `${r.statedPct}%` : "—")}
-              {td(fd(r.expiry))}
-              {td(<span style={{ display: "inline-flex", gap: 4 }}><Flag on={r.asr} color={CYAN}>ASR</Flag><Flag on={r.additional} color={SLATE}>additional</Flag><Flag on={r.debtFunded} color={AMBER}>debt-funded</Flag><Flag on={r.inEarnings} color={DIM}>in earnings 8-K</Flag><Parsed ok={r.parsed} /></span>, SLATE, { textAlign: "left" })}
-              {td(px(r.price))}
-              {td(pc(r.changePct, 1), upGood(r.changePct))}
-              {td(r.insiders ? <span style={{ color: r.insiders.cluster ? GREEN : VIOLET }}>{r.insiders.buyers30} buyer{r.insiders.buyers30 === 1 ? "" : "s"} · {usd(r.insiders.dollars30)}{r.insiders.ceoCfo ? " · CEO/CFO" : ""}</span> : <span style={{ color: DIM }}>—</span>, SLATE, { textAlign: "left" })}
-              {td(<A href={r.url}>↗</A>)}
-            </tr>
-          );
-        })}
-      </Board>
-    );
-  };
-
   // ── top ideas: every board, scored and ranked ─────────────────────────────
   const GRADE_COLOR = { A: GREEN, B: CYAN, C: SLATE };
   const dismissedSet = new Set(book.dismissed || []);
@@ -570,6 +538,7 @@ export default function SpecialSituations({ onSelectStock }) {
           stock turning up on another board, the strongest single signal — less penalties where the terms were not read or a number looks wrong.
           One row per stock; the other boards it is on ride along. A ≥ 60 research now · B ≥ 45 worth a look · C ≥ 30 on the radar.
           New ideas scoring 50 or more are emailed on weekday mornings once the digest is switched on.
+          Buybacks are scored here as a signal; the full buyback tracker is on the Stocks home page.
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
           {[[60, "A only"], [45, "A + B"], [30, "A + B + C"], [0, "everything"]].map(([v, l]) => <React.Fragment key={v}>{btn(minScore === v, () => { setMinScore(v); setIdeaLimit(25); }, l)}</React.Fragment>)}
@@ -677,7 +646,6 @@ export default function SpecialSituations({ onSelectStock }) {
     { id: "insider", label: `Insider buying · ${d.insider.length}`, render: insider },
     { id: "activist", label: `13Ds · ${d.activist.length}`, render: activist },
     { id: "spacs", label: `SPACs · ${SQ.length}`, render: spacs },
-    { id: "buybacks", label: `Buybacks · ${BB.length}`, render: buybacks },
   ];
 
   return (<>

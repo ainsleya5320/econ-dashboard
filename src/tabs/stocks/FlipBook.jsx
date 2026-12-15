@@ -292,7 +292,7 @@ export default function FlipBook({ fmpKey, tickers = [], onOpen, inputs }) {
               {sheet.err && sheet.symbol === cur.symbol ? (
                 <p className="sheet-note">
                   This sheet did not load ({sheet.err}). FMP may be rate-limiting a fast run of pages — wait a moment and{" "}
-                  <button onClick={() => setNonce(n => n + 1)} style={{ border: "1px solid var(--sheet-rule)", background: "white", color: "var(--sheet-blue)", padding: "3px 8px", cursor: "pointer" }}>retry</button>, or turn the page.
+                  <button onClick={() => setNonce(n => n + 1)} style={{ border: "1px solid var(--sheet-rule)", borderRadius: 6, background: "var(--sheet-paper)", color: "var(--sheet-blue)", padding: "3px 8px", cursor: "pointer" }}>retry</button>, or turn the page.
                 </p>
               ) : <p className="sheet-note">Loading the sheet — eleven filings-based datasets from FMP.</p>}
             </article>

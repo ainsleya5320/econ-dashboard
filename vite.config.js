@@ -4084,6 +4084,8 @@ export default defineConfig({
         reRoute('/api/municipality', req => municipalities.get(new URL(req.url || '/', 'http://x').searchParams.get('city') || undefined))
         reRoute('/api/municipality-status', () => ({ cities: municipalities.status() }))
         reRoute('/api/special-situations', () => specialSituations.get())
+        // Stocks → Home → Buybacks (src/tabs/stocks/Buybacks.jsx): the buyback board of that same build on its own, a fiftieth of the payload
+        reRoute('/api/buybacks', async () => { const d = await specialSituations.get(); return { built: d.built, ttlHours: d.ttlHours, status: d.status?.buybacks || null, summary: d.pipeline?.buybacks || null, buybacks: d.buybacks || [] } })
         reRoute('/api/fx-fundamentals', () => fxFundamentals.get())
         reRoute('/api/gpu-economics', () => gpuEconomics.get())
         reRoute('/api/nebius-spot', () => nebiusSpot.get())

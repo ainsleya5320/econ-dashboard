@@ -21,7 +21,9 @@ import FlipBook from "./stocks/FlipBook.jsx";
 import Accounting from "./stocks/Accounting.jsx";
 import SinFolly from "./stocks/SinFolly.jsx";
 import StockResearchSheet from "./stocks/StockResearchSheet.jsx";
-import { useResearchLinks, ResearchLink } from "../lib/researchLinks.jsx";
+import { useResearchLinks, ResearchLink, researchPage } from "../lib/researchLinks.jsx";
+import Buybacks from "./stocks/Buybacks.jsx";
+import { StocksHeader, StocksNav, JumpStrip, IndexYields, STOCK_VIEWS } from "./stocks/StocksShell.jsx";
 import TechnicalAnalysis from "./stocks/TechnicalAnalysis.jsx";
 import { CostOfCapitalPanel, ExcessReturnPanel, IndustryYardstick } from "./stocks/CostOfCapital.jsx";
 import { useDiscountInputs } from "./stocks/useDiscountInputs.js";
@@ -1221,7 +1223,23 @@ function StocksTab({ fmpKey, openTicker, onTickerOpened, treasury }) {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailView, setDetailView] = useState("classic"); // which stock-page tab a link opens on
   // "overview" | "sp500" | "screener" | ...; ?view=stocks&sub=special (links from the Ideas page) opens one directly
-  const [stockView, setStockView] = useState(() => { const p = new URLSearchParams(window.location.search); return p.get("view") === "stocks" && ["overview", "sp500", "book", "people", "screener", "special", "cef", "sin"].includes(p.get("sub")) ? p.get("sub") : "overview"; });
+  const [stockView, setStockView] = useState(() => { const p = new URLSearchParams(window.location.search); return p.get("view") === "stocks" && STOCK_VIEWS.includes(p.get("sub")) ? p.get("sub") : "overview"; });
+  // ?view=stocks&sub=buybacks is the home page, scrolled to the buyback tracker once it has rendered
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    if (p.get("view") !== "stocks" || p.get("sub") !== "buybacks") return;
+    // the sections above it load after it does and push it down, so hold it in view for a while, until the reader scrolls
+    let tries = 0, touched = false;
+    const stop = () => { touched = true; };
+    const evs = ["wheel", "touchstart", "keydown", "mousedown"];
+    evs.forEach(e => window.addEventListener(e, stop, { passive: true }));
+    const t = setInterval(() => {
+      if (touched || ++tries > 40) { clearInterval(t); return; }
+      const el = document.getElementById("stocks-buybacks");
+      if (el && Math.abs(el.getBoundingClientRect().top - 12) > 30) el.scrollIntoView({ block: "start" });
+    }, 400);
+    return () => { clearInterval(t); evs.forEach(e => window.removeEventListener(e, stop)); };
+  }, []);
   const [indexYields, setIndexYields] = useState(null);
 
   const loadData = useCallback(async () => {
@@ -1298,161 +1316,98 @@ function StocksTab({ fmpKey, openTicker, onTickerOpened, treasury }) {
   if (detailSymbol) {
     return (<>
       {detailLoading ? (
-        <div style={{ textAlign: "center", padding: 60, color: "#94a3b8", fontFamily: fonts.heading }}>
-          <div style={{ fontSize: 18, marginBottom: 8 }}>Loading {detailSymbol} details…</div>
-          <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>Preparing financial history, recent quarters and market prices.</div>
+        <div style={{ textAlign: "center", padding: 60, color: "var(--text-primary)", fontFamily: fonts.heading }}>
+          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>Loading {detailSymbol}…</div>
+          <div style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: fonts.mono }}>Financial history, recent quarters and market prices.</div>
         </div>
       ) : detailData ? (
         <StockDetailView researchLinks={researchLinks} key={detailData.symbol} data={detailData} onBack={closeDetail} fmpKey={fmpKey} treasury={treasury} initialView={detailView} />
       ) : (
         <div style={{ textAlign: "center", padding: 60, color: "#f87171", fontFamily: fonts.heading }}>
           <div style={{ fontSize: 16, marginBottom: 8 }}>Failed to load data for {detailSymbol}</div>
-          <button onClick={closeDetail} style={{ background: "#334155", color: "#e2e8f0", border: "none", borderRadius: 8, padding: "8px 18px", fontSize: 12, cursor: "pointer", fontFamily: fonts.heading }}>← Back to Screener</button>
+          <button onClick={closeDetail} style={{ background: "var(--bg-subtle)", color: "var(--text-secondary)", border: "1px solid var(--border-subtle)", borderRadius: 6, padding: "6px 14px", fontSize: 11, cursor: "pointer", fontFamily: fonts.mono }}>← Back to Stocks</button>
         </div>
       )}
     </>);
   }
 
-  // View toggle
-  const viewToggle = (
-    <div style={{ display: "flex", borderRadius: 10, overflow: "hidden", marginBottom: 16, background: "rgba(255,255,255,0.03)", padding: 3 }}>
-      {[["overview", "🗺️ S&P Overview"], ["sp500", "📋 S&P 500"], ["book", "📖 Value book"], ["people", "👥 Per Employee"], ["screener", "📊 Watchlist"], ["special", "🎯 Special Situations"], ["cef", "🏦 Closed-end funds"], ["sin", "🔎 Sin & Folly"]].map(([id, label]) => (
-        <button key={id} onClick={() => setStockView(id)} style={{
-          flex: 1, padding: "10px 16px", border: "none", borderRadius: 8,
-          background: stockView === id ? "linear-gradient(135deg, #1e293b, #1a1a2e)" : "transparent",
-          color: stockView === id ? "var(--text-primary)" : "#64748b", fontSize: 12, fontWeight: stockView === id ? 600 : 400,
-          fontFamily: fonts.heading, cursor: "pointer", transition: "all 0.2s",
-          boxShadow: stockView === id ? "0 2px 8px rgba(0,0,0,0.3)" : "none",
-        }}>{label}</button>
-      ))}
-    </div>
-  );
-
-  // Shared ticker management (visible on both screener and CSP views)
-  const tickerBar = (<>
-    <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
-      <TickerSearch
-        fmpKey={fmpKey}
-        onSelect={(sym) => { if (sym && !tickers.includes(sym)) setTickers(prev => [...prev, sym]); }}
-        placeholder="Add by ticker or company name…"
-        icon={false}
-        boxStyle={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "8px 12px", width: 230 }}
-      />
-      <span style={{ fontSize: 10, color: "#475569", fontFamily: fonts.mono }}>adds to watchlist · use the top search bar to just look one up</span>
-      {stockView === "screener" && (
-        <button onClick={loadData} disabled={loading} style={{ background: "#E8553A", color: "#fff", border: "none", borderRadius: 8, padding: "8px 18px", fontSize: 12, fontWeight: 600, cursor: loading ? "wait" : "pointer", fontFamily: fonts.heading, opacity: loading ? 0.6 : 1 }}>
-          {loading ? "Loading..." : "Fetch Data"}
-        </button>
-      )}
-    </div>
-    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
-      {tickers.map(t => (
-        <span key={t} style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)", borderRadius: 6, padding: "4px 10px", fontSize: 11, fontFamily: fonts.mono, color: "#c7d2fe", display: "flex", alignItems: "center", gap: 6 }}>
-          {t}
-          <ResearchLink links={researchLinks} symbol={t} style={{ fontSize: 11 }} />
-          <span onClick={() => removeTicker(t)} style={{ cursor: "pointer", color: "#f87171", fontWeight: 700, fontSize: 13 }}>×</span>
-        </span>
-      ))}
-    </div>
+  // ── the frame: title, grouped views (src/tabs/stocks/StocksShell.jsx) ──
+  const frame = (<>
+    <StocksHeader view={stockView} />
+    <StocksNav view={stockView} onChange={setStockView} />
   </>);
-
-  const yieldTiles = indexYields && (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginBottom: 18 }}>
-      {indexYields.map(idx => {
-        const chgColor = idx.changePct > 0 ? "#4ade80" : idx.changePct < 0 ? "#f87171" : "var(--text-muted)";
-        return (
-          <div key={idx.symbol} style={{ background: cardBg, border: cardBorder, borderRadius: 14, padding: "14px 16px", textAlign: "center" }}>
-            <div style={{ display: "flex", justifyContent: "center", alignItems: "baseline", gap: 8, marginBottom: 2 }}>
-              <span style={{ fontSize: 12, color: "var(--text-secondary)", fontFamily: fonts.heading }}>{idx.flag} {idx.name}</span>
-              {idx.changePct != null && (
-                <span style={{ fontSize: 11, fontWeight: 600, color: chgColor, fontFamily: fonts.mono }}>
-                  {idx.changePct > 0 ? "+" : ""}{(idx.changePct * 100).toFixed(2)}%
-                </span>
-              )}
-            </div>
-            <div style={{ fontSize: 24, fontWeight: 700, color: idx.earningsYield != null ? "#4ade80" : "var(--text-muted)", fontFamily: fonts.heading, letterSpacing: -0.5 }}>
-              {idx.earningsYield != null ? `${idx.earningsYield.toFixed(2)}%` : "—"}
-            </div>
-            <div style={{ fontSize: 9, color: "var(--text-muted)", fontFamily: fonts.mono, marginTop: 2 }}>
-              Earnings Yield{idx.pe != null ? ` · P/E ${idx.pe.toFixed(1)}` : ""}{idx.price != null ? ` · $${idx.price.toFixed(2)}` : ""}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
 
   const earningsStrip = <EarningsWeekAhead tickers={tickers} fmpKey={fmpKey} />;
 
+  // Home: what the market costs, then where to look (the Magic Formula list and the buyback tracker), then context
   if (stockView === "overview") {
     return (<>
-      {viewToggle}
-      {yieldTiles}
+      {frame}
+      <JumpStrip items={[["stocks-yields", "Index yields"], ["stocks-fair-value", "Market valuation"], ["stocks-map", "Valuation map"], ["stocks-magic", "Magic Formula"], ["stocks-buybacks", "Buybacks"], ["stocks-concentration", "Concentration"]]} />
+      <IndexYields rows={indexYields} id="stocks-yields" />
       {earningsStrip}
       {/* market-level bottom-up valuation (Morningstar) before the name-level map */}
       <MarketFairValuePanel />
-      <SP500Overview onSelectStock={openDetail} />
+      <SP500Overview onSelectStock={openDetail}
+        afterMagic={<>
+          <SH>Buybacks — New Authorisations</SH>
+          <Buybacks id="stocks-buybacks" onSelectStock={openDetail} researchLinks={researchLinks} />
+        </>} />
     </>);
   }
 
-  if (stockView === "people") {
-    return (<>
-      {viewToggle}
-      <PeopleScreener onSelectStock={openDetail} />
-    </>);
-  }
+  if (stockView === "people") return (<>{frame}<PeopleScreener onSelectStock={openDetail} /></>);
+  if (stockView === "book") return (<>{frame}<FlipBook fmpKey={fmpKey} tickers={tickers} onOpen={openDetail} inputs={discountInputs} /></>);
+  if (stockView === "special") return (<>{frame}<SpecialSituations onSelectStock={openDetail} /></>);
+  if (stockView === "cef") return (<>{frame}<ClosedEndFunds /></>);
+  if (stockView === "sin") return (<>{frame}<SinFolly onSelectStock={sym => openDetail(sym, "accounting")} /></>);
+  if (stockView === "sp500") return (<>{frame}<SP500Screener onSelectStock={openDetail} /></>);
 
-  if (stockView === "book") {
-    return (<>
-      {viewToggle}
-      <FlipBook fmpKey={fmpKey} tickers={tickers} onOpen={openDetail} inputs={discountInputs} />
-    </>);
-  }
-
-  if (stockView === "special") {
-    return (<>
-      {viewToggle}
-      <SpecialSituations onSelectStock={openDetail} />
-    </>);
-  }
-
-  if (stockView === "cef") {
-    return (<>
-      {viewToggle}
-      <ClosedEndFunds />
-    </>);
-  }
-
-  if (stockView === "sin") {
-    return (<>
-      {viewToggle}
-      <SinFolly onSelectStock={sym => openDetail(sym, "accounting")} />
-    </>);
-  }
-
-  if (stockView === "sp500") {
-    return (<>
-      {viewToggle}
-      {yieldTiles}
-      {earningsStrip}
-      <SP500Screener onSelectStock={openDetail} />
-    </>);
-  }
-
+  // ── Watchlist: the names followed, their next earnings, and their fundamentals ──
+  const covered = researchLinks ? tickers.filter(t => researchPage(researchLinks, t)).length : 0;
+  const smallBtn = { background: "var(--bg-subtle)", border: "1px solid var(--border-subtle)", borderRadius: 6, padding: "5px 11px", fontSize: 10.5, fontFamily: fonts.mono, color: "var(--text-secondary)", whiteSpace: "nowrap" };
   return (<>
-    {viewToggle}
-    {yieldTiles}
+    {frame}
+
+    <div style={{ background: cardBg, border: cardBorder, borderRadius: 14, padding: "12px 14px", marginBottom: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 10, color: "var(--text-secondary)", fontFamily: fonts.mono, letterSpacing: 0.5, textTransform: "uppercase" }}>
+          My watchlist · {tickers.length} · shared with the Cockpit and Options
+        </span>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <TickerSearch
+            fmpKey={fmpKey}
+            onSelect={(sym) => { if (sym && !tickers.includes(sym)) setTickers(prev => [...prev, sym]); }}
+            placeholder="Add a ticker or company…"
+            icon={false}
+            boxStyle={{ background: "var(--status-input-bg)", border: "1px solid var(--status-input-border)", borderRadius: 6, padding: "5px 10px", width: 210 }}
+          />
+          <button onClick={loadData} disabled={loading} title="Re-pull fundamentals for every name" style={{ ...smallBtn, cursor: loading ? "wait" : "pointer", opacity: loading ? 0.6 : 1 }}>
+            {loading ? "Loading…" : "↻ Refresh"}
+          </button>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+        {tickers.map(t => (
+          <span key={t} style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-subtle)", borderRadius: 6, padding: "3px 6px 3px 9px", fontSize: 11, fontFamily: fonts.mono, color: "var(--text-primary)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span onClick={() => openDetail(t)} title={`Open ${t}`} style={{ cursor: "pointer", fontWeight: 600 }}>{t}</span>
+            <ResearchLink links={researchLinks} symbol={t} style={{ fontSize: 11 }} />
+            <button onClick={() => removeTicker(t)} title={`Remove ${t} from the watchlist`} aria-label={`Remove ${t}`} style={{ background: "none", border: 0, padding: "0 2px", cursor: "pointer", color: "var(--text-muted)", fontSize: 13, lineHeight: 1 }}
+              onMouseEnter={e => e.currentTarget.style.color = "#f87171"} onMouseLeave={e => e.currentTarget.style.color = "var(--text-muted)"}>×</button>
+          </span>
+        ))}
+      </div>
+      <div style={{ fontSize: 9.5, color: "var(--text-muted)", fontFamily: fonts.mono, lineHeight: 1.5, marginTop: 8 }}>
+        Click a ticker for its research sheet.{researchLinks ? ` ↗ opens its page in the Research Database (${covered} of ${tickers.length} have one; green is a written thesis).` : ""} To look a company up without adding it, use the search bar at the top.
+      </div>
+    </div>
+
     {earningsStrip}
-    {tickerBar}
 
-    <SH>Stock Fundamentals Screener</SH>
-    <InfoBox color="#6366F1">
-      <strong style={{ color: "var(--text-primary)" }}>Financial Modeling Prep data.</strong> Open a company for its research sheet, with up to 20 years of financial statements, recent fiscal quarters, and market prices. Coverage varies by company.
-    </InfoBox>
+    {error && <div style={{ color: "#f87171", fontSize: 11, fontFamily: fonts.mono, marginBottom: 12 }}>{error}</div>}
+    {loading && sorted.length === 0 && <div style={{ fontSize: 10.5, color: "var(--text-muted)", fontFamily: fonts.mono, marginBottom: 12 }}>Loading fundamentals for {tickers.length} names…</div>}
 
-    {error && <div style={{ color: "#f87171", fontSize: 12, marginBottom: 12 }}>{error}</div>}
-
-    {/* Data table */}
+    {/* Fundamentals table */}
     {sorted.length > 0 && (
       <div style={{ background: cardBg, border: cardBorder, borderRadius: 14, overflow: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1100 }}>
@@ -1460,7 +1415,7 @@ function StocksTab({ fmpKey, openTicker, onTickerOpened, treasury }) {
             <tr>
               {STOCK_COLS.map(col => (
                 <th key={col.key} onClick={() => col.key !== "symbol" && toggleSort(col.key)}
-                  style={{ padding: "10px 8px", fontSize: 10, color: sortCol === col.key ? "#e2e8f0" : "#64748b", fontFamily: fonts.mono, letterSpacing: 0.5, textTransform: "uppercase", textAlign: col.key === "symbol" ? "left" : "right", borderBottom: "1px solid rgba(255,255,255,0.06)", cursor: col.key !== "symbol" ? "pointer" : "default", whiteSpace: "nowrap", position: "sticky", top: 0, background: "#141829", width: col.width }}>
+                  style={{ padding: "9px 8px", fontSize: 9, color: sortCol === col.key ? "var(--text-primary)" : "var(--text-muted)", fontFamily: fonts.mono, letterSpacing: 0.5, textTransform: "uppercase", fontWeight: 600, textAlign: col.key === "symbol" ? "left" : "right", borderBottom: "1px solid var(--border-subtle)", cursor: col.key !== "symbol" ? "pointer" : "default", whiteSpace: "nowrap", position: "sticky", top: 0, background: "var(--card-bg)", width: col.width }}>
                   {col.label}{sortCol === col.key ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
                 </th>
               ))}
@@ -1468,14 +1423,13 @@ function StocksTab({ fmpKey, openTicker, onTickerOpened, treasury }) {
           </thead>
           <tbody>
             {sorted.map((row, ri) => (
-              <tr key={row.symbol} style={{ borderBottom: ri < sorted.length - 1 ? "1px solid rgba(255,255,255,0.03)" : "none" }}>
+              <tr key={row.symbol} style={{ borderBottom: ri < sorted.length - 1 ? "1px solid var(--border-subtle)" : "none" }}>
                 {STOCK_COLS.map(col => (
-                  <td key={col.key} style={{ padding: "10px 8px", fontSize: 12, fontFamily: col.key === "symbol" ? fonts.mono : fonts.heading, color: col.key === "symbol" ? "#818cf8" : col.key === "changePct" ? (row.changePct > 0 ? "#4ade80" : row.changePct < 0 ? "#f87171" : "var(--text-muted)") : "var(--text-primary)", textAlign: col.key === "symbol" ? "left" : "right", fontWeight: col.key === "symbol" || col.key === "changePct" ? 600 : 400, whiteSpace: "nowrap" }}>
+                  <td key={col.key} style={{ padding: "8px 8px", fontSize: 11.5, fontFamily: fonts.mono, color: col.key === "changePct" ? (row.changePct > 0 ? "#4ade80" : row.changePct < 0 ? "#f87171" : "var(--text-muted)") : "var(--text-primary)", textAlign: col.key === "symbol" ? "left" : "right", fontWeight: col.key === "changePct" ? 600 : 400, whiteSpace: "nowrap" }}>
                     {col.key === "symbol" ? (<>
-                      <span onClick={() => openDetail(row.symbol)} style={{ cursor: "pointer", borderBottom: "1px dashed rgba(129,140,248,0.4)", paddingBottom: 1 }}
-                        onMouseEnter={e => e.target.style.color = "#a5b4fc"} onMouseLeave={e => e.target.style.color = "#818cf8"}>
+                      <button onClick={() => openDetail(row.symbol)} title={`Open ${row.symbol}`} style={{ background: "none", border: 0, padding: 0, cursor: "pointer", color: "var(--text-primary)", fontWeight: 700, fontSize: 12.5, fontFamily: fonts.heading }}>
                         {row.symbol}
-                      </span>
+                      </button>
                       <ResearchLink links={researchLinks} symbol={row.symbol} label="research ↗" style={{ marginLeft: 8, fontSize: 10, fontWeight: 500 }} />
                     </>) : fmtVal(row[col.key], col.format)}
                   </td>
@@ -1488,8 +1442,8 @@ function StocksTab({ fmpKey, openTicker, onTickerOpened, treasury }) {
     )}
 
     {sorted.length > 0 && (
-      <div style={{ fontSize: 10, color: "#475569", fontFamily: fonts.mono, marginTop: 10 }}>
-        Click column headers to sort. ROIC uses NOPAT (operating income × 0.79) / invested capital. SBC/Rev = stock-based compensation as % of revenue.
+      <div style={{ fontSize: 9.5, color: "var(--text-muted)", fontFamily: fonts.mono, marginTop: 8, lineHeight: 1.5 }}>
+        Click a column header to sort. ROIC is operating income after a 21% tax over invested capital; SBC/Rev is stock-based compensation as a share of revenue. Financial Modeling Prep; coverage varies by company.
       </div>
     )}
   </>);

@@ -188,7 +188,7 @@ export default function MarketFairValuePanel() {
     </div>
   );
   return (<>
-    <SH>Market Valuation — Morningstar Bottom-Up Fair Value</SH>
+    <SH id="stocks-fair-value">Market Valuation — Morningstar Bottom-Up Fair Value</SH>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(170px, 100%), 1fr))", gap: 10, marginBottom: 12 }}>
       {stat("Today", fmtFv(ms.latest), `median P/FV across ~1,500 covered stocks · ${ms.asOf}`, msColor)}
       {stat("Since " + ms.start?.slice(0, 4), `${tone.label} · cheaper than ${ms.cheaperThan}%`, "of trading days in the archive", tone.color)}

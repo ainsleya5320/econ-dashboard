@@ -313,28 +313,29 @@ export function EarningsWeekAhead({ tickers, fmpKey }) {
         const seen = new Set();
         setRows(hits.filter(r => { if (seen.has(r.symbol)) return false; seen.add(r.symbol); return true; }));
       })
-      .catch(() => { if (alive) setRows([]); });
+      // a failed read (FMP rate limit) shows nothing; "no earnings" is only said when the calendar answered
+      .catch(() => {});
     return () => { alive = false; };
   }, [tickers, fmpKey]);
 
   if (!rows) return null;
   if (!rows.length) return (
-    <div style={{ fontSize: 10, color: "#475569", fontFamily: fonts.mono, marginBottom: 14 }}>
-      📅 No watchlist earnings in the next 10 days.
+    <div style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: fonts.mono, marginBottom: 14 }}>
+      No watchlist earnings in the next 10 days.
     </div>
   );
 
   return (
     <div style={{ marginBottom: 16 }}>
-      <div style={{ fontSize: 10, color: "#64748b", fontFamily: fonts.mono, letterSpacing: 0.6, textTransform: "uppercase", marginBottom: 8 }}>
-        📅 Watchlist Earnings — Next 10 Days
+      <div style={{ fontSize: 10, color: "var(--text-secondary)", fontFamily: fonts.mono, letterSpacing: 0.5, textTransform: "uppercase", marginBottom: 8 }}>
+        Watchlist earnings · next 10 days
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {rows.map(r => (
           <div key={r.symbol} style={{ background: cardBg, border: cardBorder, borderLeft: `3px solid ${AMBER}`, borderRadius: 10, padding: "8px 14px" }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: INDIGO, fontFamily: fonts.mono }}>{r.symbol}</span>
-            <span style={{ fontSize: 11, color: "#cbd5e1", fontFamily: fonts.mono, marginLeft: 10 }}>{r.date}</span>
-            {r.epsEstimated != null && <span style={{ fontSize: 10, color: "#94a3b8", fontFamily: fonts.mono, marginLeft: 10 }}>est. EPS ${Number(r.epsEstimated).toFixed(2)}</span>}
+            <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-primary)", fontFamily: fonts.heading }}>{r.symbol}</span>
+            <span style={{ fontSize: 11, color: "var(--text-secondary)", fontFamily: fonts.mono, marginLeft: 10 }}>{r.date}</span>
+            {r.epsEstimated != null && <span style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: fonts.mono, marginLeft: 10 }}>est. EPS ${Number(r.epsEstimated).toFixed(2)}</span>}
           </div>
         ))}
       </div>
