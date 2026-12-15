@@ -19,7 +19,7 @@ npm run dev
 
 4. Open http://localhost:5180 in your browser
 
-   On Windows, double-clicking `start-dashboard.cmd` does steps 3 and 4 and keeps the server running: it restarts the server if it stops, and only opens the page if the server is already up. Leave its window open; close it to stop the server.
+   On Windows, double-clicking `start-dashboard.cmd` does steps 3 and 4 and keeps the server running: it restarts the server if it stops, and only opens the page if the server is already up. Leave its window open; close it to stop the server. When `.env` names a Research Database folder (`RESEARCH_DB_DIR`), it also starts that app in a second, minimised window, so the links to it from the Stocks watchlist and the Gurus tab open.
 5. Enter your API keys in the dashboard:
    - **FRED key**: Free at https://fred.stlouisfed.org/docs/api/api_key.html
    - **FMP key**: Free at https://site.financialmodelingprep.com (250 requests/day)

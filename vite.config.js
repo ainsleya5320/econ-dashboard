@@ -65,6 +65,7 @@ import { createMagicFormula } from './server/magicFormula.js'
 import { createIdeas } from './server/ideas.js'
 import { createGuruTracker } from './server/guruTracker.js'
 import { createResearchDb } from './server/researchDb.js'
+import { createResearchLinks } from './server/researchLinks.js'
 import { createTaiwanRevenue } from './server/taiwanRevenue.js'
 import { createAiCredit } from './server/aiCredit.js'
 import { createAiFlows } from './server/aiFlows.js'
@@ -3789,6 +3790,7 @@ const ideas = createIdeas({ magic: magicFormula, special: specialSituations, cef
 // AI section's company-level inputs, which name holdings and so are not kept in this repository
 const researchDb = createResearchDb({ dir: __dirname, env, UA })
 const guruTracker = createGuruTracker({ dir: __dirname, env, UA, research: researchDb })
+const researchLinks = createResearchLinks({ research: researchDb })
 // AI Economy → Supply Chain (server/taiwanRevenue.js): monthly revenue of the Taiwan-listed AI hardware chain, from the exchange's pages
 const taiwanRevenue = createTaiwanRevenue({ dir: __dirname, research: researchDb, UA })
 // AI Economy → Models & Labs (server/aiFlows.js): who pays whom for compute, against each supplier's backlog
@@ -4114,6 +4116,8 @@ export default defineConfig({
         reRoute('/api/gurus/manager', req => guruTracker.manager(new URL(req.url || '/', 'http://x').searchParams.get('slug') || ''))
         reRoute('/api/gurus/held', () => guruTracker.held())
         reRoute('/api/gurus', () => guruTracker.get())
+        // which tickers have a company page in the Research Database (server/researchLinks.js): the Stocks watchlist and stock page link to it
+        reRoute('/api/research-links', () => researchLinks.get())
         // U.S. Economy → Inflation: each component's contribution to PCE inflation (server/inflationDecomp.js), FRED via the shared cache
         reRoute('/api/inflation-decomp', () => inflationDecomp.get())
         reRoute('/api/ai-supply-chain', () => taiwanRevenue.get())

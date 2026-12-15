@@ -10,11 +10,19 @@ rem   If the server stops for any reason it is started again after 5 seconds.
 rem   If it is already running, this only opens the page.
 rem
 rem   start-dashboard.cmd quiet     start the server without opening the browser
+rem
+rem   It also starts the Research Database app, which the Stocks watchlist and
+rem   the Gurus tab link to, when .env names its folder (RESEARCH_DB_DIR). That
+rem   app runs in a second, minimised window of its own; close that window to
+rem   stop it. Nothing is started if it is already running, if .env does not
+rem   name the folder, or if Python is not installed.
 rem ============================================================================
 setlocal
 title Economic Dashboard - leave this window open
 cd /d "%~dp0"
 set "URL=http://localhost:5180/"
+
+call :research
 
 rem Already running? Just open the page.
 powershell -NoProfile -Command "try { $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 '%URL%'; exit 0 } catch { exit 1 }"
@@ -58,3 +66,29 @@ exit /b 1
 echo The packages could not be installed. See the messages above.
 pause
 exit /b 1
+
+rem ---------------------------------------------------------------------------
+rem Starts the Research Database app (python scripts\serve.py in the folder that
+rem RESEARCH_DB_DIR names) unless it already answers. Never stops the launcher.
+rem ---------------------------------------------------------------------------
+:research
+set "RDB="
+set "RURL=http://localhost:5050/app/"
+if not exist ".env" exit /b 0
+for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /i "RESEARCH_DB_DIR=" ".env"`) do set "RDB=%%b"
+for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /i "RESEARCH_DB_URL=" ".env"`) do set "RURL=%%b"
+if not defined RDB exit /b 0
+set "RDB=%RDB:/=\%"
+if not exist "%RDB%\scripts\serve.py" exit /b 0
+powershell -NoProfile -Command "try { $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 '%RURL%'; exit 0 } catch { exit 1 }"
+if not errorlevel 1 exit /b 0
+where python >nul 2>nul
+if errorlevel 1 (
+  echo Python was not found, so the Research Database app was not started.
+  exit /b 0
+)
+set "RPORT=5050"
+for /f "usebackq" %%p in (`powershell -NoProfile -Command "([uri]'%RURL%').Port"`) do set "RPORT=%%p"
+echo [%date% %time%] Starting the Research Database at %RURL%
+start "Research Database - leave this window open" /min /d "%RDB%" python scripts\serve.py %RPORT%
+exit /b 0

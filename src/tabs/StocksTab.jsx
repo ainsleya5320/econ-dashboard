@@ -21,6 +21,7 @@ import FlipBook from "./stocks/FlipBook.jsx";
 import Accounting from "./stocks/Accounting.jsx";
 import SinFolly from "./stocks/SinFolly.jsx";
 import StockResearchSheet from "./stocks/StockResearchSheet.jsx";
+import { useResearchLinks, ResearchLink } from "../lib/researchLinks.jsx";
 import TechnicalAnalysis from "./stocks/TechnicalAnalysis.jsx";
 import { CostOfCapitalPanel, ExcessReturnPanel, IndustryYardstick } from "./stocks/CostOfCapital.jsx";
 import { useDiscountInputs } from "./stocks/useDiscountInputs.js";
@@ -1037,7 +1038,7 @@ function VolSurface({ symbol, spot: initialSpot, chain: sharedChain }) {
   </>);
 }
 
-function StockDetailView({ data, onBack, fmpKey, treasury, initialView = "classic" }) {
+function StockDetailView({ data, onBack, fmpKey, treasury, initialView = "classic", researchLinks = null }) {
   // Damodaran's bottom-up cost of capital, computed once for every panel
   const discountInputs = useDiscountInputs(treasury);
   const coc = useMemo(() => costOfCapital(data, discountInputs), [data, discountInputs]);
@@ -1070,6 +1071,8 @@ function StockDetailView({ data, onBack, fmpKey, treasury, initialView = "classi
       <span onClick={onBack} style={{ color: "#818cf8", cursor: "pointer", borderBottom: "1px dashed rgba(129,140,248,0.4)" }}>Stocks</span>
       <span style={{ color: "#475569" }}>›</span>
       <span style={{ color: "var(--text-secondary)" }}>{prof?.companyName || symbol}</span>
+      {/* the company's page in the private Research Database, when it has one */}
+      <ResearchLink links={researchLinks} symbol={symbol} label="Research Database ↗" style={{ marginLeft: "auto", fontSize: 11 }} />
     </div>
 
     {/* ── In-context header: identity + live price, always visible ── */}
@@ -1212,6 +1215,7 @@ function StocksTab({ fmpKey, openTicker, onTickerOpened, treasury }) {
   const [sortCol, setSortCol] = useState(null);
   const [sortDir, setSortDir] = useState("desc");
   const [detailSymbol, setDetailSymbol] = useState(null);
+  const researchLinks = useResearchLinks();   // which tickers have a page in the Research Database
   const detailRequest = useRef(0);
   const [detailData, setDetailData] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -1299,7 +1303,7 @@ function StocksTab({ fmpKey, openTicker, onTickerOpened, treasury }) {
           <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>Preparing financial history, recent quarters and market prices.</div>
         </div>
       ) : detailData ? (
-        <StockDetailView key={detailData.symbol} data={detailData} onBack={closeDetail} fmpKey={fmpKey} treasury={treasury} initialView={detailView} />
+        <StockDetailView researchLinks={researchLinks} key={detailData.symbol} data={detailData} onBack={closeDetail} fmpKey={fmpKey} treasury={treasury} initialView={detailView} />
       ) : (
         <div style={{ textAlign: "center", padding: 60, color: "#f87171", fontFamily: fonts.heading }}>
           <div style={{ fontSize: 16, marginBottom: 8 }}>Failed to load data for {detailSymbol}</div>
@@ -1345,6 +1349,7 @@ function StocksTab({ fmpKey, openTicker, onTickerOpened, treasury }) {
       {tickers.map(t => (
         <span key={t} style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)", borderRadius: 6, padding: "4px 10px", fontSize: 11, fontFamily: fonts.mono, color: "#c7d2fe", display: "flex", alignItems: "center", gap: 6 }}>
           {t}
+          <ResearchLink links={researchLinks} symbol={t} style={{ fontSize: 11 }} />
           <span onClick={() => removeTicker(t)} style={{ cursor: "pointer", color: "#f87171", fontWeight: 700, fontSize: 13 }}>×</span>
         </span>
       ))}
@@ -1466,12 +1471,13 @@ function StocksTab({ fmpKey, openTicker, onTickerOpened, treasury }) {
               <tr key={row.symbol} style={{ borderBottom: ri < sorted.length - 1 ? "1px solid rgba(255,255,255,0.03)" : "none" }}>
                 {STOCK_COLS.map(col => (
                   <td key={col.key} style={{ padding: "10px 8px", fontSize: 12, fontFamily: col.key === "symbol" ? fonts.mono : fonts.heading, color: col.key === "symbol" ? "#818cf8" : col.key === "changePct" ? (row.changePct > 0 ? "#4ade80" : row.changePct < 0 ? "#f87171" : "var(--text-muted)") : "var(--text-primary)", textAlign: col.key === "symbol" ? "left" : "right", fontWeight: col.key === "symbol" || col.key === "changePct" ? 600 : 400, whiteSpace: "nowrap" }}>
-                    {col.key === "symbol" ? (
+                    {col.key === "symbol" ? (<>
                       <span onClick={() => openDetail(row.symbol)} style={{ cursor: "pointer", borderBottom: "1px dashed rgba(129,140,248,0.4)", paddingBottom: 1 }}
                         onMouseEnter={e => e.target.style.color = "#a5b4fc"} onMouseLeave={e => e.target.style.color = "#818cf8"}>
                         {row.symbol}
                       </span>
-                    ) : fmtVal(row[col.key], col.format)}
+                      <ResearchLink links={researchLinks} symbol={row.symbol} label="research ↗" style={{ marginLeft: 8, fontSize: 10, fontWeight: 500 }} />
+                    </>) : fmtVal(row[col.key], col.format)}
                   </td>
                 ))}
               </tr>
