@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { realizedVol, maxOver, buildLiquidity, leadTest, tailFill, summarize, fciSplit, GAUGES, LAYERS } from '../server/liquidity.js'
+import { realizedVol, maxOver, buildLiquidity, leadTest, tailFill, summarize, fciSplit, GAUGES, LAYERS, csvObjects, periodEnd, bisSeries, cycleIndex, CYCLE_WEEKS } from '../server/liquidity.js'
 import { fridays } from '../server/crossAsset.js'
 
 test('realized volatility is the standard deviation of the last 20 daily changes, in basis points', () => {
@@ -31,6 +31,7 @@ function easing(n) {
     DTWEXBGS: series(k => 120 / up(k) * wob(k)), ECBASSETSW: series(k => 6e6 * up(k)), DEXUSEU: series(() => 1.1), JPNASSETS: series(k => 7e6 * up(k)), DEXJPUS: series(() => 150),
     EFFR: series(() => 4.02), WSHOBL: series(k => 2e5 * up(k)), NFCILEVERAGE: series(() => -0.4), NFCIRISK: series(() => -0.5), VIXCLS: series(() => 13),
     FCIG: series(() => -0.6), OFRFSI: series(() => -2), HFLEV: series(() => 20), HFLEVCHG: series(() => 2), SCOOSHF: series(() => 15),
+    PBOC: series(k => 6000 * up(k)), BOE: series(k => 1000 * up(k)), TCDEBT: series(() => 200000),
   })
   return w
 }
@@ -104,4 +105,48 @@ test('the Fed\'s index splits into what rates did and what markets did', () => {
   const f = fciSplit([{ d: '2026-09-30', total: -0.5, parts: {} }, { d: '2026-10-30', total: -0.669, parts: { FFR: -0.022, '10Yr Treasury': -0.003, 'Mortgage Rate': 0.117, BBB: -0.016, 'Stock Market': -0.643, 'House Prices': -0.007, Dollar: -0.095 } }])
   assert.deepEqual([f.d, f.total, f.rates, f.markets], ['2026-10-30', -0.669, 0.092, -0.761])
   assert.equal(fciSplit([]), null)
+})
+
+test('BIS csv: quoted fields with commas, periods to the day they end, areas summed only when all report', () => {
+  const rows = csvObjects('REF_AREA,TITLE,TIME_PERIOD,OBS_VALUE\r\nCN,"China, assets ""total""",2026-09,7532.2\nGB,"UK, assets",2026-09,1078.6\nCN,"China",2026-10,\n')
+  assert.equal(rows.length, 3)
+  assert.equal(rows[0].TITLE, 'China, assets "total"')
+  assert.equal(periodEnd('2026-09'), '2026-09-30')
+  assert.equal(periodEnd('2024-02'), '2024-02-29')
+  assert.equal(periodEnd('2026-Q2'), '2026-06-30')
+  const s = bisSeries(rows, 'REF_AREA', ['CN', 'GB'])
+  assert.deepEqual(s.CN, [{ d: '2026-09-30', v: 7532.2 }])            // a blank value is not a zero
+  assert.deepEqual(s.SUM, [{ d: '2026-09-30', v: 7532.2 + 1078.6 }])
+})
+
+test('the five-bank total adds the PBoC and BoE, and the refinancing ratio is debt over it', () => {
+  const n = 260, weeks = fridays('2020-01-03', '2025-12-31').slice(0, n)
+  const L = buildLiquidity(easing(n), weeks), q = id => L.gauges.find(g => g.g.id === id)
+  const cb = q('globalCB').x[L.i]
+  const three = 7e6 * (1 + (n - 1) * 0.003) * (1 + 0.01 * Math.sin((n - 1) * 1.7)) / 1000 + 6e6 * (1 + (n - 1) * 0.003) / 1000 * 1.1 + 7e6 * (1 + (n - 1) * 0.003) * 0.1 / 150
+  assert.ok(Math.abs(cb - three - 7000 * (1 + (n - 1) * 0.003)) < 1, `${cb}`)
+  assert.ok(Math.abs(q('debtLiquidity').x[L.i] - 200000 / cb) < 1e-9)
+  assert.equal(q('debtLiquidity').gradeAt(L.i), 'expanding')          // flat debt, growing central banks
+  assert.equal(q('debtLiquidity').g.composite, false)
+})
+
+test('the cycle index is 0-100 without hindsight, and the fitted wave finds a planted cycle', () => {
+  const n = 1200, weeks = fridays('2000-01-07', '2030-12-31').slice(0, n), P = CYCLE_WEEKS
+  const wave = k => Math.sin((2 * Math.PI * k) / P)
+  const L = { gauges: [
+    { g: { id: 'globalCB', layer: 'global' }, zs: weeks.map((_, k) => wave(k)), compZ: weeks.map((_, k) => wave(k)) },
+    { g: { id: 'dollar', layer: 'global' }, zs: weeks.map((_, k) => wave(k)), compZ: null },
+    ...['money', 'credit', 'treasuries'].map(layer => ({ g: { id: layer, layer }, compZ: weeks.map((_, k) => wave(k) + 0.1 * Math.sin(k)) })),
+  ] }
+  const out = cycleIndex(L, weeks)
+  const vals = out.history.map(r => r[1]).filter(v => v != null)
+  assert.ok(vals.every(v => v >= 0 && v <= 100))
+  assert.equal(out.history.find(r => r[1] != null)[0], weeks[25 + 156])   // 26 weeks to smooth, three years to rank against
+  assert.ok(out.cycle.r2 > 0.6, `r2 ${out.cycle.r2}`)
+  assert.equal(out.cycle.periodWeeks, P)
+  // the planted wave (lagged ~13 weeks by smoothing) peaks a quarter cycle after each zero crossing
+  const kPeak = n - 1 + out.cycle.weeksToPeak, phase = (((kPeak - 13) % P) + P) % P
+  assert.ok(Math.abs(phase - P / 4) <= 8, `peak phase ${phase}`)
+  // the projection runs past the last week
+  assert.ok(out.history.at(-1)[0] > weeks.at(-1) && out.history.at(-1)[1] === null)
 })

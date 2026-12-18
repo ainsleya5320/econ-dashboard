@@ -15,6 +15,9 @@ import "./options/OptionsResearch.css";
 //   header     the verdict, the composite and impulse, and the readings that
 //              matter most; a strip of the seven layers that links to each
 //   composite  the composite and impulse since 2002, and the lead test
+//   cycle      a Howell-style global liquidity index (0–100: central banks,
+//              private credit and the dollar) and a fitted ~65-month wave
+//   refi       debt per dollar of central-bank assets: Howell's refinancing test
 //   net liq.   the Fed's assets less the Treasury's account and reverse repos,
 //              moved here from Fed balance sheet (its one home)
 //   layers     one section each, open and close; closed, a summary line;
@@ -34,7 +37,7 @@ const loadOpen = () => { try { return JSON.parse(localStorage.getItem(STORE) || 
 const saveOpen = o => { try { localStorage.setItem(STORE, JSON.stringify(o)); } catch { /* not remembered */ } };
 const sgn = v => (v > 0 ? "+" : v < 0 ? "−" : "");
 // short names for the summary lines
-const SHORT = { reserveShare: "Reserves / bank assets", rrpBuffer: "Reverse-repo buffer", tga: "Treasury's account", runoff: "Fed securities", facilities: "Emergency facilities", sofrIorb: "SOFR − reserve rate", repoDispersion: "Repo rate spread", repoVolume: "Repo volume", realM2: "Real M2", loans: "Bank loans", deposits: "Deposits", standards: "Banks tightening", termPremium: "Term premium", rateVol: "10-yr volatility", igSpread: "IG spread", hySpread: "HY spread", baa: "Baa spread", nfci: "Chicago Fed conditions", dollar: "Dollar", globalCB: "Fed + ECB + BoJ assets", effrIorb: "Fed funds − reserve rate", billBuying: "Fed bill holdings", fciG: "Fed conditions index", ofrFsi: "Market stress (OFR)", nfciLeverage: "Leverage conditions", nfciRisk: "Risk conditions", vix: "VIX", hfLeverage: "Top-10 hedge-fund leverage", dealerLeverage: "Dealers: funds adding leverage" };
+const SHORT = { reserveShare: "Reserves / bank assets", rrpBuffer: "Reverse-repo buffer", tga: "Treasury's account", runoff: "Fed securities", facilities: "Emergency facilities", sofrIorb: "SOFR − reserve rate", repoDispersion: "Repo rate spread", repoVolume: "Repo volume", realM2: "Real M2", loans: "Bank loans", deposits: "Deposits", standards: "Banks tightening", termPremium: "Term premium", rateVol: "10-yr volatility", igSpread: "IG spread", hySpread: "HY spread", baa: "Baa spread", nfci: "Chicago Fed conditions", dollar: "Dollar", globalCB: "Five central banks' assets", debtLiquidity: "Debt / central-bank assets", effrIorb: "Fed funds − reserve rate", billBuying: "Fed bill holdings", fciG: "Fed conditions index", ofrFsi: "Market stress (OFR)", nfciLeverage: "Leverage conditions", nfciRisk: "Risk conditions", vix: "VIX", hfLeverage: "Top-10 hedge-fund leverage", dealerLeverage: "Dealers: funds adding leverage" };
 const short = g => SHORT[g.id] || g.label;
 const bnFmt = v => (!fin(v) ? "—" : Math.abs(v) >= 1000 ? `${sgn(v) === "−" ? "−" : ""}$${(Math.abs(v) / 1000).toFixed(2)}T` : `${sgn(v) === "−" ? "−" : ""}$${Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0)}bn`);
 
@@ -122,12 +125,14 @@ function GaugeTable({ gauges }) {
 
 export default function LiquidityTab() {
   const [d, setD] = useState(null), [err, setErr] = useState(null);
-  const [open, setOpen] = useState(loadOpen), [range, setRange] = useState(520), [nlRange, setNlRange] = useState(260);
+  const [open, setOpen] = useState(loadOpen), [range, setRange] = useState(520), [nlRange, setNlRange] = useState(260), [gRange, setGRange] = useState(99999);
   const root = useRef(null);
   useEffect(() => { let live = true; fetch("/api/liquidity").then(r => r.json()).then(j => { if (live) { if (j.error) setErr(j.error); else setD(j); } }).catch(e => live && setErr(e.message)); return () => { live = false; }; }, []);
   const toggle = id => setOpen(o => { const n = { ...o, [id]: !o[id] }; saveOpen(n); return n; });
   const jump = id => { setOpen(o => { const n = { ...o, [id]: true }; saveOpen(n); return n; }); setTimeout(() => root.current?.querySelector(`#lq-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 30); };
   const comp = useMemo(() => (d ? d.history.filter(r => fin(r[1])).slice(-range).map(r => ({ d: r[0], c: r[1], i: r[2] })) : []), [d, range]);
+  const gl = useMemo(() => (d?.gli ? d.gli.history.slice(gRange >= 99999 ? 0 : -(gRange + (d.gli.cycle ? 104 : 0))).map(r => ({ d: r[0], idx: r[1], wave: r[2], cb: r[3], pv: r[4], usd: r[5] })) : []), [d, gRange]);
+  const rf = useMemo(() => (d?.refi ? d.refi.map(r => ({ d: r[0], ratio: r[1], debt: r[2], cb: r[3] })) : []), [d]);
   const nl = useMemo(() => (d ? d.netLiquidity.slice(-nlRange).map(r => ({ d: r[0], net: r[1], res: r[2], tga: r[3], rrp: r[4], assets: r[5] })) : []), [d, nlRange]);
   if (err) return <Panel title="Liquidity"><div style={{ ...note, padding: 12 }}>The liquidity read could not be built: {err}</div></Panel>;
   if (!d) return <Panel title="Liquidity"><div style={{ ...note, padding: "24px 6px", textAlign: "center" }}>Reading the Fed, money markets, banks, Treasuries, credit and the dollar…</div></Panel>;
@@ -137,6 +142,21 @@ export default function LiquidityTab() {
   const contracting = d.gauges.filter(g => g.grade === "contracting"), expanding = d.gauges.filter(g => g.grade === "expanding");
   const lead26 = d.lead[26], easy = lead26?.bands[0], tight = lead26?.bands.at(-1);
   const nlLast = d.netLiquidity.at(-1), nlYear = d.netLiquidity.at(-53);
+  const gli = d.gli, cyc = gli?.cycle, waveReal = cyc && cyc.r2 >= 0.1;
+  const gTone = !fin(gli?.value) ? "var(--text-muted)" : gli.value >= 60 ? "var(--oc-1)" : gli.value <= 40 ? "var(--oc-2)" : "var(--text-muted)";
+  const zTxt = v => (fin(v) ? `${sgn(v)}${Math.abs(v).toFixed(2)}` : "—");
+  const rfLast = rf.at(-1), rfYear = rf.at(-53), rfMin = rf.reduce((m, r) => (fin(r.ratio) && (!m || r.ratio < m.ratio) ? r : m), null);
+  const GlHover = ({ active, label: l }) => { const r = active && gl.find(x => x.d === l); if (!r) return null; return (
+    <div style={{ ...tip, padding: "8px 10px", fontFamily: fonts.mono, color: "var(--text-secondary)" }}>
+      <div style={{ color: "var(--text-primary)", fontWeight: 700, fontSize: 12 }}>{fmtDay(l)}{fin(r.idx) ? ` · index ${r.idx.toFixed(0)}` : " · projected wave"}</div>
+      {fin(r.idx) && <div style={{ fontSize: 10.5, marginTop: 3 }}>central banks {zTxt(r.cb)} · private credit {zTxt(r.pv)} · dollar {zTxt(r.usd)}</div>}
+      {fin(r.wave) && <div style={{ fontSize: 10.5 }}>fitted wave {r.wave.toFixed(0)}</div>}
+    </div>); };
+  const RfHover = ({ active, label: l }) => { const r = active && rf.find(x => x.d === l); if (!r) return null; return (
+    <div style={{ ...tip, padding: "8px 10px", fontFamily: fonts.mono, color: "var(--text-secondary)" }}>
+      <div style={{ color: "var(--text-primary)", fontWeight: 700, fontSize: 12 }}>{fmtDay(l)} · {r.ratio.toFixed(2)}× </div>
+      <div style={{ fontSize: 10.5, marginTop: 3 }}>debt {bnFmt(r.debt)} ÷ central-bank assets {bnFmt(r.cb)}</div>
+    </div>); };
   const btn = on => ({ padding: "3px 9px", borderRadius: 6, cursor: "pointer", fontSize: 9.5, fontFamily: fonts.mono, border: `1px solid ${on ? "var(--oc-1)" : "var(--border-subtle)"}`, background: on ? "var(--oc-1)" : "transparent", color: on ? "#fff" : "var(--text-secondary)" });
   const NlHover = ({ active, label: l }) => { const r = active && nl.find(x => x.d === l); if (!r) return null; return (
     <div style={{ ...tip, padding: "8px 10px", fontFamily: fonts.mono, color: "var(--text-secondary)" }}>
@@ -153,6 +173,7 @@ export default function LiquidityTab() {
         blurb={`Tightening: ${contracting.map(g => short(g)).slice(0, 6).join("; ") || "none"}. Easing: ${expanding.map(g => short(g)).join("; ") || "none"}. Since ${d.history.find(r => fin(r[1]))?.[0].slice(0, 4)}, when the composite was above +0.5 the S&P 500 rose over the next 26 weeks ${Math.round((easy?.up || 0) * 100)}% of the time (median ${((easy?.median || 0) * 100).toFixed(1)}%); below −0.5, ${Math.round((tight?.up || 0) * 100)}% (median ${((tight?.median || 0) * 100).toFixed(1)}%).`}
         meta={<>week of {fmtDay(d.asOf)} · Fed {fmtDay(d.asOfBy.fed)} · SOFR {fmtDay(d.asOfBy.sofr)}<br />M2 {d.asOfBy.m2?.slice(0, 7)} · loan survey {d.asOfBy.standards?.slice(0, 7)} · FRED</>}
         chips={[
+          fin(gli?.value) && chip("global cycle index", gli.value.toFixed(0), gTone, `${fin(gli.change13) ? `${sgn(gli.change13)}${Math.abs(gli.change13).toFixed(0)} over 13 wk` : ""} · 0–100, 50 = median`),
           chip("composite", `${sgn(d.composite)}${Math.abs(d.composite ?? 0).toFixed(2)}`, vTone, `impulse ${sgn(d.impulse)}${Math.abs(d.impulse ?? 0).toFixed(2)} over 13 wk`),
           G("netLiquidity") && chip("net liquidity", fmtValue(G("netLiquidity")), GRADE[G("netLiquidity").grade][1], `${fmtChange(G("netLiquidity"), G("netLiquidity").change52)} over a year`),
           G("reserveShare") && chip("reserves / bank assets", fmtValue(G("reserveShare")), GRADE[G("reserveShare").grade][1], "ample above 13%, scarce below 11%"),
@@ -197,6 +218,44 @@ export default function LiquidityTab() {
         </div>
         <Note>The composite averages the gauges marked C below, each a 13-week move scored against its own past three years, signed so + is easier. Correlation with the next 13 weeks of the S&amp;P 500: {d.lead[13].corr?.toFixed(2)}; with the next 26: {d.lead[26].corr?.toFixed(2)} ({d.spxSource}). Overlapping windows: a tendency, not a forecast.</Note>
       </Panel>
+
+      {gli && fin(gli.value) && <Panel title="Global liquidity cycle: a Howell-style index, 0–100" right={<span style={{ display: "inline-flex", gap: 4 }}>{[["10Y", 520], ["All", 99999]].map(([k, n]) => <button key={k} type="button" onClick={() => setGRange(n)} style={btn(gRange === n)}>{k}</button>)}</span>}>
+        <div style={{ fontSize: 12.5, color: "var(--text-primary)", fontFamily: "var(--font-body)", margin: "0 0 6px", lineHeight: 1.5 }}>
+          The index is at <b style={{ color: gTone }}>{gli.value.toFixed(0)}</b>{fin(gli.change13) ? `, ${gli.change13 >= 0 ? "up" : "down"} ${Math.abs(gli.change13).toFixed(0)} in 13 weeks` : ""}: {gli.value <= 20 ? "near the bottom of its history" : gli.value <= 40 ? "below its median" : gli.value < 60 ? "around its median" : gli.value < 80 ? "above its median" : "near the top of its history"}.
+          {" "}Central banks {zTxt(gli.parts?.centralBanks)}, private credit and collateral {zTxt(gli.parts?.privateCredit)}, dollar {zTxt(gli.parts?.dollar)} (each a 13-week move against its own past; + is easier).
+          {cyc && (waveReal
+            ? <> A {cyc.periodMonths}-month wave fitted to it explains {Math.round(cyc.r2 * 100)}% of its moves and is {cyc.rising ? "rising" : "falling"}; it would next peak around {cyc.nextPeak.slice(0, 7)} and bottom around {cyc.nextTrough.slice(0, 7)}.</>
+            : <> A {cyc.periodMonths}-month wave fitted to it explains only {Math.round(cyc.r2 * 100)}% of its moves, so this data shows no regular cycle of that length; the dashed line is drawn for comparison, not as a forecast.</>)}
+        </div>
+        <ResponsiveContainer width="100%" height={220}>
+          <LineChart data={gl} margin={{ top: 6, right: 8, left: -14, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+            <XAxis dataKey="d" tick={axis} axisLine={{ stroke: "var(--border-subtle)" }} tickLine={false} tickFormatter={x => x.slice(0, 4)} minTickGap={50} />
+            <YAxis tick={axis} axisLine={false} tickLine={false} domain={[0, 100]} ticks={[0, 20, 50, 80, 100]} />
+            <ReferenceLine y={50} stroke="var(--text-muted)" />
+            <ReferenceLine y={80} stroke="var(--oc-1)" strokeDasharray="2 4" />
+            <ReferenceLine y={20} stroke="var(--oc-2)" strokeDasharray="2 4" />
+            <ReferenceLine x={gli.asOf} stroke="var(--text-muted)" strokeDasharray="2 3" />
+            <Tooltip content={<GlHover />} />
+            <Line dataKey="idx" name="Index" stroke="var(--oc-1)" strokeWidth={2} dot={false} isAnimationActive={false} connectNulls={false} />
+            <Line dataKey="wave" name="Fitted wave" stroke="var(--text-secondary)" strokeWidth={1.2} strokeDasharray="4 3" dot={false} isAnimationActive={false} />
+          </LineChart>
+        </ResponsiveContainer>
+        <Note>After Michael Howell's Global Liquidity Index (CrossBorder Capital, <i>Capital Wars</i>), rebuilt from the public gauges on this page: not his number, whose weights and private-sector data are proprietary. Each week is ranked only against the weeks before it. The dashed wave runs two years past today. PBoC {d.asOfBy.pboc?.slice(0, 7)} and BoE {d.asOfBy.boe?.slice(0, 7)} from the BIS, carried forward until the next release.</Note>
+      </Panel>}
+
+      {rfLast && <Panel title="Refinancing test: debt per dollar of central-bank assets" right={<span style={{ fontFamily: fonts.mono, fontSize: 11, color: "var(--text-secondary)" }}>{rfLast.ratio.toFixed(2)}×{rfYear ? ` · ${sgn(rfLast.ratio - rfYear.ratio)}${Math.abs(rfLast.ratio - rfYear.ratio).toFixed(2)} on the year` : ""}</span>}>
+        <ResponsiveContainer width="100%" height={190}>
+          <LineChart data={rf} margin={{ top: 5, right: 8, left: -14, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+            <XAxis dataKey="d" tick={axis} axisLine={{ stroke: "var(--border-subtle)" }} tickLine={false} tickFormatter={x => x.slice(0, 4)} minTickGap={50} />
+            <YAxis tick={axis} axisLine={false} tickLine={false} tickFormatter={v => `${v}×`} domain={["auto", "auto"]} />
+            <Tooltip content={<RfHover />} />
+            <Line dataKey="ratio" name="Debt / central-bank assets" stroke="var(--oc-2)" strokeWidth={2} dot={false} isAnimationActive={false} />
+          </LineChart>
+        </ResponsiveContainer>
+        <Note>Credit to households, companies and governments in the US, euro area, Japan, China and the UK ({bnFmt(rfLast.debt)}, BIS, through {d.asOfBy.debt?.slice(0, 7)}) over the five central banks' assets ({bnFmt(rfLast.cb)}). Howell's point is that most debt is rolled over, not repaid, so a rising line means more debt leaning on each dollar of central-bank money. {rfMin ? `The low was ${rfMin.ratio.toFixed(2)}× in ${rfMin.d.slice(0, 7)}.` : ""} The debt side is quarterly and about six months late, so recent moves come from the central banks and the dollar.</Note>
+      </Panel>}
 
       <Panel title="Net liquidity: the Fed's assets less the Treasury's account and reverse repos" right={<span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>{nlLast ? `${bnFmt(nlLast[1])} · ${nlYear ? `${fmtChange({ fmt: "bn" }, nlLast[1] - nlYear[1])} on the year` : ""}` : ""}{[["1Y", 52], ["5Y", 260], ["10Y", 520], ["All", 99999]].map(([k, n]) => <button key={k} type="button" onClick={() => setNlRange(n)} style={btn(nlRange === n)}>{k}</button>)}</span>}>
         <ResponsiveContainer width="100%" height={200}>
