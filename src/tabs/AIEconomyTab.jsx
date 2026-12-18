@@ -9,6 +9,7 @@ import NebiusSpot from "./ai/NebiusSpot.jsx";
 import GpuMarkets from "./ai/GpuMarkets.jsx";
 import GpuPredictionMarkets from "./ai/GpuPredictionMarkets.jsx";
 import JevonsTracker from "./ai/JevonsTracker.jsx";
+import StateOfAi from "./ai/StateOfAi.jsx";
 import { RevenueGlide, IntensityLadder } from "./ai/BullCase.jsx";
 import KwhLadder from "./ai/KwhLadder.jsx";
 import CapabilityPace from "./ai/CapabilityPace.jsx";
@@ -2083,6 +2084,9 @@ function TokenDemandTab() {
 
     <SH>Jevons by Lab — OpenRouter Day by Day, at the Price Paid</SH>
     <JevonsTracker />
+
+    <SH>OpenRouter's Year — Its State of AI Report against This Dashboard</SH>
+    <StateOfAi />
 
     <SH>Beyond Coding — How Much of AI Use Is Still Software</SH>
     <BeyondCoding />

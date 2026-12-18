@@ -51,6 +51,7 @@ import { createBullCase } from './server/bullCase.js'
 import { createKwhLadder } from './server/kwhLadder.js'
 import { createCapabilityPace } from './server/capabilityPace.js'
 import { createBeyondCoding } from './server/beyondCoding.js'
+import { createOrStateOfAi } from './server/orStateOfAi.js'
 import { createScarcityRelay } from './server/scarcityRelay.js'
 import { createPolymarketGpu } from './server/polymarketGpu.js'
 import { createJevonsTracker } from './server/jevonsTracker.js'
@@ -4003,6 +4004,9 @@ export default defineConfig({
         // AI Economy → Tokens (server/beyondCoding.js): how much of AI use is still software: OpenRouter's largest apps by kind, and Claude chat by job category
         const beyondCoding = createBeyondCoding({ dir: __dirname, research: researchDb, feeds: { weekTokens: async () => { const h = await getRankingsWithHistory(), d = (h.completeDates || []).at(-1); return h.rows.filter(r => r.date === d).reduce((a, r) => a + (r.total_prompt_tokens || 0) + (r.total_completion_tokens || 0), 0) } } })
         reRoute('/api/beyond-coding', () => beyondCoding.get())
+        // AI Economy → Tokens (server/orStateOfAi.js): OpenRouter's State of AI 2026 report beside the dashboard's own readings of the same router, the Vercel gateway and Ramp
+        const orStateOfAi = createOrStateOfAi({ research: researchDb, feeds: { jevons: () => jevonsTracker.get(), elasticity: () => tokenElasticity.get(), market: () => tokenMarket.get(), gateway: () => gatewayShares.get(), coding: () => beyondCoding.get() } })
+        reRoute('/api/or-state-of-ai', () => orStateOfAi.get())
         // AI Economy → Memory (server/memoryPrices.js): the spot archive as a board, dollars per GB, DDR4 against DDR5, with hand-kept HBM and contract figures
         const memoryPrices = createMemoryPrices({ dir: __dirname, feed: () => getMemoryPrices(), research: researchDb, env, UA: 'econ-dashboard (personal research)' })
         reRoute('/api/memory-prices', () => memoryPrices.get())

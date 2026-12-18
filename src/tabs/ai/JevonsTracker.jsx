@@ -148,6 +148,7 @@ export default function JevonsTracker() {
 
         <ul className="onote" style={{ margin: "8px 0 0", paddingLeft: 18, lineHeight: 1.55 }}>
           {d.notes.map((n, i) => <li key={i}>{n}</li>)}
+          <li>This panel holds about a month of days. OpenRouter's own report on the full year, and the weeks since it closed, are in the next panel, "OpenRouter's Year".</li>
           <li>Source: {d.source}. {d.read} model-variants read, covering {share(d.coverage)} of the month's tokens{d.unpricedShare > 0.001 ? `; ${share(d.unpricedShare)} of their tokens had no price on the day and are left out` : ""}. Read {new Date(d.built).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}{d.refreshing ? `; refreshing${d.progress ? ` (${d.progress.done} of ${d.progress.of})` : ""}` : d.stale ? `; OpenRouter could not be reached (${d.error})` : ""}.</li>
         </ul>
       </VizCard>
