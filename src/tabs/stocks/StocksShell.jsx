@@ -17,9 +17,10 @@ import { card, label, note, GREEN, RED } from "../../components/dense.jsx";
 export const STOCK_NAV = [
   { group: "Today", items: [["overview", "Home"], ["screener", "Watchlist"]] },
   { group: "Find ideas", items: [["sp500", "S&P 500 screen"], ["book", "Value book"], ["people", "Per employee"], ["special", "Special situations"], ["cef", "Closed-end funds"]] },
-  { group: "Market check", items: [["sin", "Sin & Folly"]] },
+  // a third entry is an address: the item is a link to a page that lives elsewhere, not a Stocks view
+  { group: "Market check", items: [["sin", "Sin & Folly"], ["profits", "Profit equation ↗", "?view=economy&sub=growth&v=profits"]] },
 ];
-export const STOCK_VIEWS = STOCK_NAV.flatMap(g => g.items.map(i => i[0]));
+export const STOCK_VIEWS = STOCK_NAV.flatMap(g => g.items.filter(i => !i[2]).map(i => i[0]));
 
 const BLURB = {
   overview: "What the market costs today, and where to start looking.",
@@ -51,8 +52,9 @@ export function StocksNav({ view, onChange }) {
         <div key={g.group}>
           <div style={{ ...label, fontSize: 8.5, letterSpacing: 0.9, color: "var(--text-muted)", marginBottom: 5 }}>{g.group}</div>
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-            {g.items.map(([id, text]) => {
+            {g.items.map(([id, text, href]) => {
               const on = view === id;
+              if (href) return <a key={id} href={href} title="U.S. Economy → Growth → Profits engine: where corporate profits come from, and what share prices need from them" style={{ padding: "6px 12px", borderRadius: 6, whiteSpace: "nowrap", border: "1px solid var(--border-subtle)", color: "var(--text-secondary)", fontSize: 12, fontWeight: 500, fontFamily: fonts.heading, textDecoration: "none" }}>{text}</a>;
               return (
                 <button key={id} onClick={() => onChange(id)} aria-pressed={on} style={{
                   padding: "6px 12px", borderRadius: 6, cursor: "pointer", whiteSpace: "nowrap",

@@ -61,7 +61,8 @@ const MOVED = { "rates/treasuries": "rates", "credit/corporate": "credit" };
 function USEconomyTab({ openTab, md, td, gd, cd, csm, hd, zillowData, fredKey, fmpKey, choroplethCache, choroplethMetric, setChoroplethMetric, fetchChoroplethData, choroplethLoading, choroplethProgress }) {
   // ?view=economy&sub=rates (links from the Ideas page) opens a sub-tab directly
   const [econSubTab, setEconSubTab] = useState(() => { const p = new URLSearchParams(window.location.search); return p.get("view") === "economy" && ECON_SUB_TABS.some(t => t.id === p.get("sub")) ? p.get("sub") : "dashboard"; });
-  const [views, setViews] = useState(DEFAULT_VIEW);
+  // &v=profits with it opens a view inside that sub-tab (the link from Stocks → Market check)
+  const [views, setViews] = useState(() => { const p = new URLSearchParams(window.location.search), sub = p.get("sub"), v = p.get("v"); return p.get("view") === "economy" && v && sub in DEFAULT_VIEW ? { ...DEFAULT_VIEW, [sub]: v } : DEFAULT_VIEW; });
 
   // Auto-fetch the state map when its metric changes
   useEffect(() => { fetchChoroplethData(choroplethMetric); }, [choroplethMetric, fetchChoroplethData]);
@@ -115,7 +116,7 @@ function USEconomyTab({ openTab, md, td, gd, cd, csm, hd, zillowData, fredKey, f
     {econSubTab === "growth" && (
       <SubViews view={views.growth} onChange={setView("growth")} views={[
         { id: "activity", label: "Activity", hint: "GDP and the gauges that lead it", render: () => <GrowthTab fredKey={fredKey} /> },
-        { id: "profits", label: "Profits engine", hint: "the Kalecki decomposition", render: () => <ProfitsEngineTab /> },
+        { id: "profits", label: "Profits engine", hint: "the Kalecki-Levy profit equation, and what share prices need from it", render: () => <ProfitsEngineTab /> },
       ]} />
     )}
 

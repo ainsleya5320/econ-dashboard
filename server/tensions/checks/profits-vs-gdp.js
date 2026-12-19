@@ -177,9 +177,9 @@ export default {
 
     // ── corporate profits as a share of GDP ──
     // CP is after-tax book profits (no inventory or depreciation adjustments), the NIPA measure
-    // closest to what companies report. The Profits engine reads A551RC1Q027SBEA (after-tax profits
-    // with those adjustments) first and falls back to CP; that series id is empty on FRED, so the
-    // engine shows CP today. The same adjusted measure is on FRED as CPATAX and is shown beside it.
+    // closest to what companies report, so the check runs on it. The Profits engine shows CPATAX
+    // (with those adjustments), the measure the saving-investment identity holds for; it is shown
+    // beside CP here, and the engine carries this check's path over by its end ÷ base ratio.
     const gdpBy = new Map(gdp.map(x => [x.d, x.v]))
     const shareOf = s => s.filter(x => gdpBy.get(x.d) > 0).map(x => ({ d: x.d, v: (x.v / gdpBy.get(x.d)) * 100, cp: x.v, gdp: gdpBy.get(x.d) }))
     const share = shareOf(cp)
@@ -303,6 +303,7 @@ export default {
     return {
       status,
       asOf,
+      figures: { measure: 'CP', baseYear, endYear, years: YEARS, baseShare, endShare: implied, endShareRaw: impliedRaw, factor, record: rec.v, earningsGrowth: gE, profitGrowth: gP, gdpGrowth: gN, allowance: allow, keepsRecordGrowth: fin(gMax) ? gMax : null },
       headline: `Damodaran's ${pct(erp, 2)} risk premium assumes S&P 500 earnings grow ${pct(gE)} a year to ${endYear}; against ${pct(gN)} a year of GDP growth in dollars${allow > 0 ? `, ${needsRecord ? 'even ' : ''}after ${allow.toFixed(1)} points a year for buybacks and overseas profits` : ''}, corporate profits would go from ${pct(baseShare)} of GDP to about ${pct(implied)}${needsRecord ? `, ${times(ratio, 2)} their ${pct(rec.v)} record.` : `, ${implied <= baseShare ? 'no higher than now' : `still short of their ${pct(rec.v)} record`}: the claims fit.`}`,
       claims: [
         { label: `Expected S&P 500 earnings growth, ${baseYear} to ${endYear}`, display: `${pct(gE)} a year`, kind: 'forecast', source: 'Aswath Damodaran (NYU Stern), growth input to his implied-premium model', asOf: damMonth, note: `compounds ${consTxt} (his convention); after ${endYear} his model grows earnings at the T-bond rate, ${pct(tbond, 2)}` },
