@@ -73,6 +73,7 @@ import { createAiCredit } from './server/aiCredit.js'
 import { createAiFlows } from './server/aiFlows.js'
 import { createInflationDecomp } from './server/inflationDecomp.js'
 import { createComputeBalance } from './server/computeBalance.js'
+import { createComputeMultipliers } from './server/computeMultipliers.js'
 import { createCrossAsset } from './server/crossAsset.js'
 import { createRegimeAnalogs } from './server/regimeAnalogs.js'
 import { createLiquidity } from './server/liquidity.js'
@@ -3933,6 +3934,9 @@ export default defineConfig({
         // AI Economy → Tokens (server/orStateOfAi.js): OpenRouter's State of AI 2026 report beside the dashboard's own readings of the same router, the Vercel gateway and Ramp
         const orStateOfAi = createOrStateOfAi({ research: researchDb, feeds: { jevons: () => jevonsTracker.get(), elasticity: () => tokenElasticity.get(), market: () => tokenMarket.get(), gateway: () => gatewayShares.get(), coding: () => beyondCoding.get() } })
         reRoute('/api/or-state-of-ai', () => orStateOfAi.get())
+        // Compute multipliers: do efficiency gains add to chip demand or replace it (Compute → Efficiency: add or replace?)
+        const computeMultipliers = createComputeMultipliers({ dir: __dirname, research: researchDb, feeds: { elasticity: () => tokenElasticity.get(), jevons: () => jevonsTracker.get(), balance: () => computeBalance.get() } })
+        reRoute('/api/compute-multipliers', () => computeMultipliers.get())
         // AI Economy → Memory (server/memoryPrices.js): the spot archive as a board, dollars per GB, DDR4 against DDR5, with hand-kept HBM and contract figures
         const memoryPrices = createMemoryPrices({ dir: __dirname, feed: () => getMemoryPrices(), research: researchDb, env, UA: 'econ-dashboard (personal research)' })
         reRoute('/api/memory-prices', () => memoryPrices.get())
@@ -3987,6 +3991,7 @@ export default defineConfig({
             tradeFlows: () => tradeFlows.get(), usPulse: () => usPulse.get(),
             bullCase: () => bullCase.get(), capabilityPace: () => capabilityPace.get(), kwhLadder: () => kwhLadder.get(), beyondCoding: () => beyondCoding.get(),
             scarcityRelay: () => scarcityRelay.get(), jevons: () => jevonsTracker.get(), polymarketGpu: () => polymarketGpu.get(),
+            computeMultipliers: () => computeMultipliers.get(),
           },
         })
         reRoute('/api/tensions', req => tensions.get(req))

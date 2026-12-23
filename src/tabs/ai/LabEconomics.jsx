@@ -10,7 +10,7 @@ import "../options/OptionsResearch.css";
 //   quarters  revenue against costs by what was bought (compute, people, sales,
 //             other), and two margins: revenue after ALL compute (serving and
 //             research together) and the operating margin
-//   periods   the filing's by-function view, years and half-years: cost of
+//   periods   the filing's by-function view, years and the latest part-year: cost of
 //             revenue (compute that serves customers) against research and
 //             development, so compute splits into serving and research
 // Every figure is as filed (src/data/labFinancials.json); the margins and the
@@ -88,7 +88,7 @@ export default function LabEconomics() {
           <p className="onote" style={{ marginTop: 6 }}>Latest: {pct(last.afterCompute)} after all compute, {pct(last.opMargin)} operating margin.</p>
         </VizCard>
 
-        <VizCard eyebrow="Years and half-years · the filing's by-function view" title="Serving customers against research"
+        <VizCard eyebrow="Years and the latest part-year · the filing's by-function view" title="Serving customers against research"
           finding={`Cost of revenue is the compute that serves customers; the rest of the compute bill is research and training. In ${half.label} serving was ${pct(periods.at(-1).servingShare)} of compute and the gross margin on it ${pct(periods.at(-1).gross)}: the product is profitable to serve, and the money goes into the next model.`}>
           <div className="otable-wrap">
             <table className="otable">

@@ -27,6 +27,7 @@ import AiCredit from "./ai/AiCredit.jsx";
 import LabEconomics from "./ai/LabEconomics.jsx";
 import ComputeFlows from "./ai/ComputeFlows.jsx";
 import ComputeBalance from "./ai/ComputeBalance.jsx";
+import ComputeMultipliers from "./ai/ComputeMultipliers.jsx";
 import RampAiIndex from "./ai/RampAiIndex.jsx";
 import TokenLadder from "./ai/TokenLadder.jsx";
 import GatewayShares from "./ai/GatewayShares.jsx";
@@ -2134,7 +2135,7 @@ function ComputeForecast() {
 // what is inside (live where the compute-balance feed has the reading); a section's panels mount only when it is
 // opened. Which sections are open is remembered in this browser.
 const COMPUTE_STORE = "aiCompute.open.v1";
-const COMPUTE_SECTIONS = [["balance", "Shortage or glut"], ["prices", "GPU prices"], ["economics", "GPU economics"], ["tokens", "Tokens from GPUs"], ["power", "Power"], ["forecasts", "Forecasts"]];
+const COMPUTE_SECTIONS = [["balance", "Shortage or glut"], ["multipliers", "Efficiency: add or replace?"], ["prices", "GPU prices"], ["economics", "GPU economics"], ["tokens", "Tokens from GPUs"], ["power", "Power"], ["forecasts", "Forecasts"]];
 function ComputeSection({ id, title, sub, open: all, onToggle, children }) {
   const open = !!all[id];
   return (
@@ -2160,6 +2161,8 @@ function ComputeTab() {
   });
   const [bal, setBal] = useState(null);
   useEffect(() => { let live = true; fetch("/api/compute-balance").then(r => r.json()).then(j => { if (live && !j.error) setBal(j); }).catch(() => {}); return () => { live = false; }; }, []);
+  const [mult, setMult] = useState(null);
+  useEffect(() => { let live = true; fetch("/api/compute-multipliers").then(r => r.json()).then(j => { if (live && j.counts) setMult(j); }).catch(() => {}); return () => { live = false; }; }, []);
   const save = n => { try { localStorage.setItem(COMPUTE_STORE, JSON.stringify(n)); } catch { /* private window: not remembered */ } return n; };
   const toggle = id => setOpen(o => save({ ...o, [id]: !o[id] }));
   const setAll = v => setOpen(save(Object.fromEntries(COMPUTE_SECTIONS.map(([id]) => [id, v]))));
@@ -2185,6 +2188,11 @@ function ComputeTab() {
       <ComputeBalance />
       <SH>The Scarcity Relay — Which Input Is the Bottleneck Now</SH>
       <ScarcityRelay />
+    </ComputeSection>
+
+    <ComputeSection id="multipliers" title="Efficiency: add or replace?" {...S}
+      sub={mult ? `${mult.counts.adds} of ${mult.counts.graded} tells read that efficiency gains add to chip demand, ${mult.counts.replaces} that they replace it, ${mult.counts.mixed} mixed · chips = multiplier ^ (pass-through × elasticity − 1)` : "compute multipliers: whether cheaper intelligence sells enough more to need more chips; the break-even map, a what-if, who kept the gain, what the lab has signed"}>
+      <ComputeMultipliers />
     </ComputeSection>
 
     <ComputeSection id="prices" title="GPU prices" {...S}
