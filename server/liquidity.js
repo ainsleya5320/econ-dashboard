@@ -72,14 +72,55 @@ const FRED = {
   EFFR: [2400, 7], WSHOBL: [1400, 10], NFCILEVERAGE: [1400, 10], NFCIRISK: [1400, 10], VIXCLS: [7000, 7],
 }
 // series FRED does not carry: name → how stale a value may be when sampled weekly (days). Form PF arrives about five months late.
-const EXTRA = { FCIG: 120, OFRFSI: 7, HFLEV: 330, HFLEVCHG: 330, SCOOSHF: 220 }
+// BIS: PBoC and BoE assets are monthly and about three months late; credit to the non-financial sector is quarterly and about six
+const EXTRA = { FCIG: 120, OFRFSI: 7, HFLEV: 330, HFLEVCHG: 330, SCOOSHF: 220, PBOC: 130, BOE: 100, TCDEBT: 300 }
 // which outside series a gauge reads, so its true date can be shown (these are carried for months)
 const THROUGH = { fciG: 'FCIG', ofrFsi: 'OFRFSI', hfLeverage: 'HFLEV', dealerLeverage: 'SCOOSHF' }
 const URL_FCIG = 'https://www.federalreserve.gov/econres/notes/feds-notes/fci_g_public_monthly_3yr.csv'
 const URL_OFRFSI = 'https://www.financialresearch.gov/financial-stress-index/data/fsi.csv'
 const URL_HF = 'https://data.financialresearch.gov/hf/v1/series/timeseries?mnemonic='
 const HF = { HFLEV: 'FPF-ALLQHF_GAVN10_LEVERAGERATIO_AVERAGE', SCOOSHF: 'SCOOS-NET_HF_LEVERAGEUSE' }
+// BIS central bank total assets (USD bn, market exchange rates) and total credit to the non-financial sector (USD bn, market value)
+const URL_BIS_CB = 'https://stats.bis.org/api/v1/data/WS_CBTA/M.CN+GB.B.USD._Z.N?startPeriod=2000-01&format=csv'
+const URL_BIS_TC = 'https://stats.bis.org/api/v1/data/WS_TC/Q.US+XM+JP+CN+GB.C.A.M.USD.A?startPeriod=2000&format=csv'
+const TC_AREAS = ['US', 'XM', 'JP', 'CN', 'GB']
 const MIL = 1 / 1000
+// the idealized global liquidity cycle: Howell puts it at about 65 months, in weeks
+export const CYCLE_WEEKS = Math.round(65 * 365.25 / 12 / 7)
+
+// a CSV with quoted fields (BIS puts commas inside them) → objects keyed by the header
+export function csvObjects(text) {
+  const rows = [], s = String(text || '')
+  let row = [], f = '', q = false
+  for (let k = 0; k < s.length; k++) {
+    const c = s[k]
+    if (q) { if (c === '"') { if (s[k + 1] === '"') { f += '"'; k++ } else q = false } else f += c }
+    else if (c === '"') q = true
+    else if (c === ',') { row.push(f); f = '' }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && s[k + 1] === '\n') k++; row.push(f); f = ''; if (row.length > 1 || row[0]) rows.push(row); row = [] }
+    else f += c
+  }
+  if (f || row.length) { row.push(f); rows.push(row) }
+  const head = rows[0] || []
+  return rows.slice(1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])))
+}
+// a BIS period → the last day it covers: '2026-09' → '2026-09-30', '2026-Q2' → '2026-06-30'
+export function periodEnd(p) {
+  const q = /^(\d{4})-Q([1-4])$/.exec(p), m = /^(\d{4})-(\d{2})$/.exec(p)
+  const [y, mo] = q ? [+q[1], +q[2] * 3] : m ? [+m[1], +m[2]] : [null, null]
+  return y ? new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10) : null
+}
+// BIS rows → one series per area; `sumOf` adds the areas up, only for periods where all of them have reported
+export function bisSeries(rows, areaKey, sumOf = null) {
+  const by = {}
+  for (const r of rows) { const d = periodEnd(r.TIME_PERIOD), v = Number(r.OBS_VALUE); if (d && r.OBS_VALUE !== '' && fin(v)) (by[r[areaKey]] ||= {})[d] = v }
+  const out = Object.fromEntries(Object.entries(by).map(([a, o]) => [a, Object.keys(o).sort().map(d => ({ d, v: o[d] }))]))
+  if (sumOf) out.SUM = [...new Set(sumOf.flatMap(a => Object.keys(by[a] || {})))].sort().filter(d => sumOf.every(a => fin(by[a]?.[d]))).map(d => ({ d, v: sumOf.reduce((s, a) => s + by[a][d], 0) }))
+  return out
+}
+// the five largest central banks' assets in $bn: Fed, ECB and BoJ weekly or monthly from FRED, PBoC and BoE monthly from the BIS
+const cb5 = w => w.WALCL.map((v, i) => (fin(v) && fin(w.ECBASSETSW[i]) && fin(w.DEXUSEU[i]) && fin(w.JPNASSETS[i]) && w.DEXJPUS[i] > 0 && fin(w.PBOC?.[i]) && fin(w.BOE?.[i])
+  ? v * MIL + w.ECBASSETSW[i] * MIL * w.DEXUSEU[i] + (w.JPNASSETS[i] * 0.1) / w.DEXJPUS[i] + w.PBOC[i] + w.BOE[i] : null))
 
 export const LAYERS = [
   ['central', 'Central bank', 'Where money is created: the Fed\'s balance sheet and what holds it back.'],
@@ -88,7 +129,7 @@ export const LAYERS = [
   ['treasuries', 'Treasury market', 'Whether the deepest market in the world is absorbing supply smoothly.'],
   ['credit', 'Credit markets', 'What borrowers pay over Treasuries, and broad financial conditions.'],
   ['conditions', 'Financial conditions and leverage', 'What the Fed reads besides the plumbing: broad conditions, stress, and how much leverage markets are running.'],
-  ['global', 'Global dollar', 'The dollar and the three largest central banks, in dollars.'],
+  ['global', 'Global dollar', 'The dollar, the five largest central banks in dollars, and how much debt rests on them.'],
 ]
 
 // a gauge: `x(w)` builds its weekly level; `kind` 'flow' grades the 13-week move (z-scored, signed by `sign`, + = more
@@ -208,10 +249,14 @@ export const GAUGES = [
   { id: 'dollar', layer: 'global', label: 'Broad dollar', unit: 'index', kind: 'flow', sign: -1, composite: true, fmt: 'idx', chg: 'pct', x: w => w.DTWEXBGS,
     says: ['A weaker dollar eases dollar funding for the rest of the world.', 'Little changed.', 'A stronger dollar tightens dollar funding for the rest of the world.'],
     home: 'International' },
-  { id: 'globalCB', layer: 'global', label: 'Fed, ECB and Bank of Japan assets, in dollars', unit: '$bn', kind: 'flow', sign: 1, composite: true, fmt: 'bn', chg: 'pct',
-    x: w => w.WALCL.map((v, i) => (fin(v) && fin(w.ECBASSETSW[i]) && fin(w.DEXUSEU[i]) && fin(w.JPNASSETS[i]) && w.DEXJPUS[i] > 0 ? v * MIL + w.ECBASSETSW[i] * MIL * w.DEXUSEU[i] + (w.JPNASSETS[i] * 0.1) / w.DEXJPUS[i] : null)),
-    says: ['The three largest central banks are adding assets: global liquidity rising.', 'Little changed.', 'The three largest central banks are shrinking, or the dollar is up enough to shrink them in dollars.'],
+  { id: 'globalCB', layer: 'global', label: 'Five largest central banks\' assets, in dollars (Fed, ECB, BoJ, PBoC, BoE)', unit: '$bn', kind: 'flow', sign: 1, composite: true, fmt: 'bn', chg: 'pct', x: cb5,
+    says: ['The five largest central banks are adding assets: global liquidity rising.', 'Little changed.', 'The five largest central banks are shrinking, or the dollar is up enough to shrink them in dollars.'],
     home: 'World' },
+  { id: 'debtLiquidity', layer: 'global', label: 'Debt per dollar of central-bank assets (US, euro area, Japan, China, UK)', unit: '×', kind: 'flow', sign: -1, composite: false, fmt: 'idx', chg: 'pct',
+    x: w => { const cb = cb5(w); return cb.map((v, i) => (fin(v) && v > 0 && fin(w.TCDEBT?.[i]) ? w.TCDEBT[i] / v : null)) },
+    rule: 'Howell\'s refinancing test: BIS credit to households, companies and governments in the five economies (quarterly, about six months late, carried forward) over the five central banks\' assets. Most debt is rolled over, not repaid, so when debt outgrows central-bank money, refinancing gets harder. Graded on its 13-week % change against its own past three years: falling half a typical move or more is easier, rising tighter. Not in the composite: the debt side is too late.',
+    says: ['Central-bank money is growing faster than the debt it has to refinance.', 'Little changed.', 'Debt is outgrowing central-bank money: refinancing is getting harder.'],
+    home: 'here' },
 ]
 
 // a flow gauge's 13-week move: a % change ('pct') or a difference ('diff')
@@ -312,6 +357,68 @@ export function leadTest(composite, spx, horizons = [13, 26]) {
   return out
 }
 
+// a Howell-style global liquidity index, 0–100, built only from the gauges above: three parts, each a 13-week move scored
+// against its own past three years (+ = easier), averaged equally: central banks (the five-bank total), private credit and
+// collateral (the composite's money-market, bank-credit, Treasury-market, credit and conditions gauges) and the dollar.
+// The blend is averaged over 26 weeks and placed in its own history to that date (no hindsight), after three years of it;
+// 50 is the median week so far. Then an idealized cycle of fixed length is fitted to it by least squares.
+const PRIVATE_LAYERS = new Set(['money', 'credit-creation', 'treasuries', 'credit', 'conditions'])
+export function cycleIndex(L, weeks, { period = CYCLE_WEEKS, burn = 156, project = 104, smoothWeeks = 26 } = {}) {
+  const n = weeks.length, q = id => L.gauges.find(g => g.g.id === id)
+  const cbZ = q('globalCB')?.zs || [], dollarZ = q('dollar')?.zs || []
+  const priv = L.gauges.filter(g => g.compZ && PRIVATE_LAYERS.has(g.g.layer))
+  const privZ = weeks.map((_, k) => { const v = priv.map(g => g.compZ[k]).filter(fin); return v.length >= 3 ? mean(v) : null })
+  // before the broad dollar index starts (2006) the blend is the other two parts
+  const blend = weeks.map((_, k) => (fin(cbZ[k]) && fin(privZ[k]) ? mean([cbZ[k], privZ[k], dollarZ[k]]) : null))
+  const smooth = blend.map((x, k) => { if (k < smoothWeeks - 1 || !fin(x)) return null; const v = blend.slice(k - smoothWeeks + 1, k + 1).filter(fin); return v.length >= smoothWeeks * 0.75 ? mean(v) : null })
+  // percentile in its own past: the share of earlier weeks at or below this one
+  const seen = [], index = smooth.map(v => {
+    if (!fin(v)) return null
+    const out = seen.length >= burn ? (100 * seen.filter(x => x <= v).length) / seen.length : null
+    seen.push(v); return out
+  })
+  // fit index ≈ a + b·sin(ωt) + c·cos(ωt) over the weeks it exists
+  const w0 = (2 * Math.PI) / period, pts = index.map((v, k) => [k, v]).filter(p => fin(p[1]))
+  let fit = null
+  if (pts.length >= period) {
+    const X = pts.map(([k]) => [1, Math.sin(w0 * k), Math.cos(w0 * k)]), y = pts.map(p => p[1])
+    const A = [0, 1, 2].map(r => [0, 1, 2].map(c => X.reduce((s, x) => s + x[r] * x[c], 0))), b = [0, 1, 2].map(r => X.reduce((s, x, j) => s + x[r] * y[j], 0))
+    const sol = solve3(A, b)
+    if (sol) {
+      const [a0, bs, bc] = sol, amp = Math.hypot(bs, bc), phi = Math.atan2(bc, bs)     // a0 + amp·sin(ωk + φ)
+      const f = k => a0 + amp * Math.sin(w0 * k + phi), my = mean(y)
+      const ssr = pts.reduce((s, [k, v]) => s + (v - f(k)) ** 2, 0), sst = y.reduce((s, v) => s + (v - my) ** 2, 0)
+      const k0 = n - 1, ang = (((w0 * k0 + phi) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
+      const ahead = target => { const d = (target - ang + 2 * Math.PI) % (2 * Math.PI); return Math.round(d / w0) }
+      const dateIn = wk => new Date(Date.parse(weeks[k0]) + wk * 7 * 864e5).toISOString().slice(0, 10)
+      const toPeak = ahead(Math.PI / 2), toTrough = ahead((3 * Math.PI) / 2)
+      fit = { f, period, mean: rnd(a0, 1), amplitude: rnd(amp, 1), r2: rnd(sst ? 1 - ssr / sst : null, 2), rising: Math.cos(w0 * k0 + phi) > 0,
+        nextPeak: dateIn(toPeak), nextTrough: dateIn(toTrough), weeksToPeak: toPeak, weeksToTrough: toTrough, projectWeeks: project, dateIn }
+    }
+  }
+  const last = [...index.keys()].reverse().find(k => fin(index[k])) ?? -1
+  const history = weeks.map((d, k) => [d, rnd(index[k], 1), fit ? rnd(fit.f(k), 1) : null, rnd(cbZ[k], 2), rnd(privZ[k], 2), rnd(dollarZ[k], 2)]).filter(r => fin(r[1]))
+  if (fit) for (let j = 1; j <= project; j++) history.push([fit.dateIn(j), null, rnd(fit.f(n - 1 + j), 1), null, null, null])
+  return {
+    value: last >= 0 ? rnd(index[last], 1) : null, asOf: last >= 0 ? weeks[last] : null,
+    change13: last >= 13 && fin(index[last - 13]) ? rnd(index[last] - index[last - 13], 1) : null,
+    parts: last >= 0 ? { centralBanks: rnd(cbZ[last], 2), privateCredit: rnd(privZ[last], 2), dollar: rnd(dollarZ[last], 2) } : null,
+    cycle: fit ? { periodWeeks: fit.period, periodMonths: 65, mean: fit.mean, amplitude: fit.amplitude, r2: fit.r2, rising: fit.rising,
+      nextPeak: fit.nextPeak, nextTrough: fit.nextTrough, weeksToPeak: fit.weeksToPeak, weeksToTrough: fit.weeksToTrough } : null,
+    history,
+  }
+}
+function solve3(A, b) {
+  const M = A.map((r, i) => [...r, b[i]])
+  for (let c = 0; c < 3; c++) {
+    let p = c; for (let r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r
+    if (Math.abs(M[p][c]) < 1e-12) return null
+    ;[M[c], M[p]] = [M[p], M[c]]
+    for (let r = 0; r < 3; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k < 4; k++) M[r][k] -= f * M[c][k] }
+  }
+  return M.map((r, i) => r[3] / r[i])
+}
+
 export function createLiquidity({ dir, fred, now = () => Date.now() }) {
   let cache = null, inflight = null
   const spyFromFourMarkets = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'cross-asset-prices.json'), 'utf8'))?.symbols?.SPY || null } catch { return null } }
@@ -322,12 +429,14 @@ export function createLiquidity({ dir, fred, now = () => Date.now() }) {
   async function extra() {
     let store = { fetched: 0, series: {}, fci: [], stress: null }
     try { store = JSON.parse(fs.readFileSync(EXTRA_FILE, 'utf8')) } catch { /* first run */ }
-    if (store.fetched && now() - store.fetched < 24 * H) return store
+    if (store.fetched && now() - store.fetched < 24 * H && store.series?.PBOC) return store
     const text = async url => { const r = await fetch(url, { headers: { 'User-Agent': 'econ-dashboard (personal research)' }, signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`${r.status}`); return r.text() }
     const errors = []
     await Promise.all([
       text(URL_FCIG).then(t => { const rows = csv(t), head = rows[0]; store.fci = rows.slice(1).filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r[0])).map(r => ({ d: r[0], total: Number(r[1]), parts: Object.fromEntries(head.slice(2).map((k, i) => [k.trim(), Number(r[i + 2])])) })); store.series.FCIG = store.fci.map(r => ({ d: r.d, v: r.total })) }).catch(e => errors.push(`FCI-G ${e.message}`)),
       text(URL_OFRFSI).then(t => { const rows = csv(t), head = rows[0].map(k => k.trim()), body = rows.slice(1).filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r[0])); store.series.OFRFSI = body.map(r => ({ d: r[0], v: Number(r[1]) })).filter(p => fin(p.v)); const l = body.at(-1); store.stress = l ? { d: l[0], total: Number(l[1]), parts: Object.fromEntries(head.slice(2, 7).map((k, i) => [k, Number(l[i + 2])])) } : null }).catch(e => errors.push(`OFR stress index ${e.message}`)),
+      text(URL_BIS_CB).then(t => { const s = bisSeries(csvObjects(t), 'REF_AREA'); if (!s.CN?.length || !s.GB?.length) throw new Error('no rows'); store.series.PBOC = s.CN; store.series.BOE = s.GB }).catch(e => errors.push(`BIS central bank assets ${e.message}`)),
+      text(URL_BIS_TC).then(t => { const s = bisSeries(csvObjects(t), 'BORROWERS_CTY', TC_AREAS); if (!s.SUM?.length) throw new Error('no rows'); store.series.TCDEBT = s.SUM }).catch(e => errors.push(`BIS total credit ${e.message}`)),
       ...Object.entries(HF).map(([name, m]) => text(URL_HF + m).then(t => { store.series[name] = JSON.parse(t).filter(p => fin(p[1])).map(p => ({ d: p[0], v: p[1] })) }).catch(e => errors.push(`${name} ${e.message}`))),
     ])
     if (store.series.HFLEV?.length) store.series.HFLEVCHG = store.series.HFLEV.slice(1).map((p, k) => ({ d: p.d, v: rnd(p.v - store.series.HFLEV[k].v, 3) }))
@@ -375,6 +484,9 @@ export function createLiquidity({ dir, fred, now = () => Date.now() }) {
     const verdict = !fin(comp) ? 'no data' : comp >= 0.5 ? 'Expanding' : comp > 0.15 ? 'Leaning easier' : comp <= -0.5 ? 'Contracting' : comp < -0.15 ? 'Leaning tighter' : 'Balanced'
     // net liquidity, weekly in $bn, for the chart moved here from Fed balance sheet
     const net = L.gauges.find(q => q.g.id === 'netLiquidity').x
+    const gli = cycleIndex(L, weeks)
+    const cb = cb5(w), ratio = L.gauges.find(q => q.g.id === 'debtLiquidity').x
+    const refi = weeks.map((d, k) => [d, rnd(ratio[k], 3), rnd(w.TCDEBT[k], 0), rnd(cb[k], 0)]).filter(r => fin(r[1]))
     return {
       built: new Date(now()).toISOString(), asOf: weeks[i], verdict, composite: rnd(comp, 3), impulse: rnd(imp, 3),
       counts: { expanding: cnt('expanding'), neutral: cnt('neutral'), contracting: cnt('contracting'), graded: all.length },
@@ -382,16 +494,19 @@ export function createLiquidity({ dir, fred, now = () => Date.now() }) {
       summary: summarize(gauges), fci: fciSplit(X.fci), stress: X.stress || null, extraErrors: X.errors || [],
       history: weeks.map((d, k) => [d, rnd(L.composite[k], 3), rnd(L.impulse[k], 3), rnd(spx[k], 2)]).filter(r => fin(r[1]) || fin(r[3])),
       netLiquidity: weeks.map((d, k) => [d, rnd(net[k], 1), rnd(w.WRESBAL[k] * MIL, 1), rnd(w.WTREGEN[k] * MIL, 1), rnd(w.WLRRAL[k] * MIL, 1), rnd(w.WALCL[k] * MIL, 1)]).filter(r => fin(r[1])),
-      lead, spxSource: spyDaily?.length ? 'SPY closes (Four markets price file)' : 'FRED SP500 (ten years)',
-      asOfBy: { fed: fmtAsOf('WALCL'), sofr: fmtAsOf('SOFR'), m2: fmtAsOf('M2SL'), loans: fmtAsOf('TOTLL'), standards: fmtAsOf('DRTSCILM'), boj: fmtAsOf('JPNASSETS') },
+      gli, refi, lead, spxSource: spyDaily?.length ? 'SPY closes (Four markets price file)' : 'FRED SP500 (ten years)',
+      asOfBy: { fed: fmtAsOf('WALCL'), sofr: fmtAsOf('SOFR'), m2: fmtAsOf('M2SL'), loans: fmtAsOf('TOTLL'), standards: fmtAsOf('DRTSCILM'), boj: fmtAsOf('JPNASSETS'), pboc: X.series?.PBOC?.at(-1)?.d || null, boe: X.series?.BOE?.at(-1)?.d || null, debt: X.series?.TCDEBT?.at(-1)?.d || null },
       method: [
         'Flow gauges are graded on their 13-week move divided by their typical 13-week move over the prior three years, signed so that + means more liquidity: +0.5 or more is expanding, −0.5 or less contracting. Level gauges are graded by the thresholds printed beside them.',
         'The composite averages the flow gauges in it and the 13-week change of the money and lending growth rates, each on that same scale, from at least five; the impulse is its change over 13 weeks. Runoff pace, repo volume and the two ICE spreads are shown but not in the composite (runoff is already in net liquidity; ICE spreads have only three years on FRED).',
         'Net liquidity is the Fed\'s total assets less the Treasury\'s account and all reverse repos (overnight and foreign), the same definition the Fed balance sheet page used.',
         'Repo spread before 2021 uses the rate on excess reserves, the reserve rate\'s predecessor. Bank of Japan assets are monthly and carried forward; ECB and BoJ are converted at each week\'s exchange rate, so a dollar rally shrinks them.',
         'The lead test is correlation and returns by band over overlapping windows since the composite starts: suggestive, not proof.',
+        'The global cycle index follows Michael Howell\'s idea (CrossBorder Capital, Capital Wars) with public data only: three parts, central banks (the five-bank total), private credit and collateral (the composite\'s money-market, bank-credit, Treasury, credit and conditions gauges) and the dollar, each a 13-week move scored as above, weighted equally, averaged over 26 weeks and ranked against its own history to that week (after three years of it), so 50 is the median week so far and no week uses later data. Before the broad dollar index starts in 2006 it averages the other two parts. It is not his index: his weights and private-sector data are proprietary.',
+        `The cycle is a ${CYCLE_WEEKS}-week (about 65-month) wave fitted to the index by least squares; its R² says how much of the index it explains. Its dates are where an idealized wave would turn, not a forecast.`,
+        'PBoC and BoE assets are BIS monthly figures in dollars at market exchange rates, about three months late and carried forward until the next one; the five-bank total therefore moves with the Fed, ECB, BoJ and dollar between them. Credit to the non-financial sector is the BIS quarterly series at market value in dollars for the US, euro area, Japan, China and the UK.',
       ],
-      source: 'FRED: Federal Reserve H.4.1 and H.8, New York Fed reference rates, Treasury, ICE BofA, Moody\'s, Chicago Fed, Cboe, ECB, Bank of Japan, BLS; Federal Reserve Board (FCI-G); Office of Financial Research (Financial Stress Index, Hedge Fund Monitor: Form PF and the dealer survey)',
+      source: 'FRED: Federal Reserve H.4.1 and H.8, New York Fed reference rates, Treasury, ICE BofA, Moody\'s, Chicago Fed, Cboe, ECB, Bank of Japan, BLS; Federal Reserve Board (FCI-G); Office of Financial Research (Financial Stress Index, Hedge Fund Monitor: Form PF and the dealer survey); BIS (central bank total assets, total credit to the non-financial sector)',
     }
   }
 
