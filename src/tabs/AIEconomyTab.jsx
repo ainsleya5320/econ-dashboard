@@ -23,6 +23,7 @@ import TokenSpotPanel from "./ai/TokenSpot.jsx";
 import CapexReturnsPanel from "./ai/CapexReturns.jsx";
 import TokenEstimatesPanel from "./ai/TokenEstimates.jsx";
 import SupplyChainRevenue from "./ai/SupplyChainRevenue.jsx";
+import WaferEconomics from "./ai/WaferEconomics.jsx";
 import AiCredit from "./ai/AiCredit.jsx";
 import LabEconomics from "./ai/LabEconomics.jsx";
 import ComputeFlows from "./ai/ComputeFlows.jsx";
@@ -2242,6 +2243,7 @@ function SupplyChainTab() {
       costs, from HBM to NAND, has its own tab: Memory.
     </div>
     <SupplyChainRevenue />
+    <WaferEconomics />
     <SupplyCeilingPanel />
   </>);
 }

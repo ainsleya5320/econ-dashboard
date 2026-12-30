@@ -1,0 +1,37 @@
+{
+  "_about": "TSMC wafer economics for AI Economy → Supply Chain (src/tabs/ai/WaferEconomics.jsx). Hand-kept, as reported and never estimated. Each quarter: net revenue (NT$ and US$ billions), wafer shipments (thousand 12-inch equivalents), the average NT$/US$ rate, the share of wafer revenue from 2nm, 3nm, 5nm and 7nm (percent; null before a node is broken out) and high-performance computing's share of net revenue, all from that quarter's management report. To add a quarter: append one row from the new report, set asOf and nextPrint, and add the report to sources. A report carries the quarter, the one before and the one a year earlier, so check those two rows against it as well. packaging is a log of third-party CoWoS capacity estimates in wafers a month, each with who said it and a link; TSMC publishes none.",
+  "added": "2026-12-30",
+  "asOf": "2026-Q3",
+  "nextPrint": "4Q26, due in mid-January",
+  "quarters": [
+    {"q": "2023-Q3", "revNtBn": 546.73, "revUsdBn": 17.28, "wafersK": 2902, "fx": 31.64, "n2": null, "n3": 6, "n5": 37, "n7": 16, "hpc": 42},
+    {"q": "2023-Q4", "revNtBn": 625.53, "revUsdBn": 19.62, "wafersK": 2957, "fx": 31.88, "n2": null, "n3": 15, "n5": 35, "n7": 17, "hpc": 43},
+    {"q": "2024-Q1", "revNtBn": 592.64, "revUsdBn": 18.87, "wafersK": 3030, "fx": 31.4, "n2": null, "n3": 9, "n5": 37, "n7": 19, "hpc": 46},
+    {"q": "2024-Q2", "revNtBn": 673.51, "revUsdBn": 20.82, "wafersK": 3125, "fx": 32.35, "n2": null, "n3": 15, "n5": 35, "n7": 17, "hpc": 52},
+    {"q": "2024-Q3", "revNtBn": 759.69, "revUsdBn": 23.5, "wafersK": 3338, "fx": 32.32, "n2": null, "n3": 20, "n5": 32, "n7": 17, "hpc": 51},
+    {"q": "2024-Q4", "revNtBn": 868.46, "revUsdBn": 26.88, "wafersK": 3418, "fx": 32.3, "n2": null, "n3": 26, "n5": 34, "n7": 14, "hpc": 53},
+    {"q": "2025-Q1", "revNtBn": 839.25, "revUsdBn": 25.53, "wafersK": 3259, "fx": 32.88, "n2": null, "n3": 22, "n5": 36, "n7": 15, "hpc": 59},
+    {"q": "2025-Q2", "revNtBn": 933.79, "revUsdBn": 30.07, "wafersK": 3718, "fx": 31.05, "n2": null, "n3": 24, "n5": 36, "n7": 14, "hpc": 60},
+    {"q": "2025-Q3", "revNtBn": 989.92, "revUsdBn": 33.1, "wafersK": 4085, "fx": 29.91, "n2": null, "n3": 23, "n5": 37, "n7": 14, "hpc": 57},
+    {"q": "2025-Q4", "revNtBn": 1046.09, "revUsdBn": 33.73, "wafersK": 3961, "fx": 31.01, "n2": null, "n3": 28, "n5": 35, "n7": 14, "hpc": 55},
+    {"q": "2026-Q1", "revNtBn": 1134.1, "revUsdBn": 35.9, "wafersK": 4174, "fx": 31.59, "n2": null, "n3": 25, "n5": 36, "n7": 13, "hpc": 61},
+    {"q": "2026-Q2", "revNtBn": 1270.38, "revUsdBn": 40.2, "wafersK": 4336, "fx": 31.6, "n2": 3, "n3": 30, "n5": 33, "n7": 11, "hpc": 66},
+    {"q": "2026-Q3", "revNtBn": 1494.24, "revUsdBn": 46.72, "wafersK": 4476, "fx": 31.98, "n2": 8, "n3": 33, "n5": 28, "n7": 10, "hpc": 68}
+  ],
+  "packaging": [
+    {"period": "2026", "wpm": "120K–140K", "what": "TSMC CoWoS", "basis": "Institutional estimate, Economic Daily News via TrendForce, 15 Jun 2026", "source_url": "https://www.trendforce.com/news/2026/06/15/news-tsmc-cowos-supply-demand-gap-reportedly-seen-narrowing-from-20-to-10-by-end-2026-as-capacity-expands/"},
+    {"period": "2026", "wpm": "50K–60K", "what": "Added at packaging partners", "basis": "Same report; with TSMC, close to 200K a month in all", "source_url": "https://www.trendforce.com/news/2026/06/15/news-tsmc-cowos-supply-demand-gap-reportedly-seen-narrowing-from-20-to-10-by-end-2026-as-capacity-expands/"},
+    {"period": "2027, average", "wpm": "about 227.5K", "what": "TSMC CoWoS", "basis": "Goldman Sachs via TrendForce, 16 Oct 2026, as compiled by Ancapex", "source_url": "https://www.ancapex.io/research/cowos-capacity-2026-2027"},
+    {"period": "End of 2028", "wpm": "about 260K", "what": "TSMC CoWoS, with AP7 and Arizona", "basis": "Economic Daily News via TrendForce, 14 Sep 2026, as compiled by Ancapex", "source_url": "https://www.ancapex.io/research/cowos-capacity-2026-2027"}
+  ],
+  "packagingCompany": "What TSMC has said is a growth rate: CoWoS capacity compounding above 80% a year from 2022 to 2027 (Technology Symposium, May 2026, as reported by Reuters and TrendForce), with a plan to add more than 60% by 2027. The June report put the shortfall against demand at about 20%, narrowing to about 10% by the end of 2026.",
+  "sources": [
+    {"label": "3Q26", "url": "https://investor.tsmc.com/english/encrypt/files/encrypt_file/reports/2026-10/f83780000ddc0c3b48e57a87eab6814c4ab35058/3Q26%20ManagementReport.pdf"},
+    {"label": "1Q26", "url": "https://investor.tsmc.com/chinese/encrypt/files/encrypt_file/reports/2026-04/5508a9df8981f587c73dbfaf9f577f142e22bbb1/1Q26ManagementReport.pdf"},
+    {"label": "3Q25", "url": "https://investor.tsmc.com/schinese/encrypt/files/encrypt_file/reports/2025-10/90cb476be2e8406ba477c417a552d36d632db5c3/3Q25ManagementReport.pdf"},
+    {"label": "1Q25", "url": "https://investor.tsmc.com/english/encrypt/files/encrypt_file/qr/phase4_reports/2025-04/1b1c67543efc389e2c0762e1abccf1ad1179856f/1Q25ManagementReport.pdf"},
+    {"label": "3Q24", "url": "https://investor.tsmc.com/english/encrypt/files/encrypt_file/qr/phase4_reports/2024-10/e39cbdb85e21c1f9080be1a4ba966bb21a526b1c/3Q24ManagementReport.pdf"},
+    {"label": "1Q24", "url": "https://investor.tsmc.com/chinese/encrypt/files/encrypt_file/reports/2024-04/9581a862df11956db366e0f18aa0f859e7e0b6db/1Q24ManagementReport.pdf"}
+  ],
+  "packagingFinding": "Later reports than the chart below, which carries year-end capacity to 2026: they put 2026 above its forward bar and add 2027 and 2028. These are press and broker estimates, each with its source; TSMC publishes no capacity figure of its own."
+}
