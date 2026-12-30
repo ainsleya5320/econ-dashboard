@@ -32,9 +32,9 @@ function Multiples({ rows, max, color }) {
   return (
     <div style={{ display: "grid", gap: 6 }}>
       {rows.map(r => (
-        <div key={r.label} title={r.note} style={{ display: "grid", gridTemplateColumns: "minmax(140px, 1fr) 200px 52px", gap: 8, alignItems: "center", fontSize: 12 }}>
+        <div key={r.label} title={r.note} style={{ display: "grid", gridTemplateColumns: "minmax(110px, 1fr) minmax(60px, 200px) 52px", gap: 8, alignItems: "center", fontSize: 12 }}>
           <span style={{ fontFamily: "var(--font-body)", color: "var(--text-primary)" }}>{r.label}{r.forecast && <span className="otag" style={{ marginLeft: 5 }}>forecast</span>}{r.extrapolated && <span className="otag" style={{ marginLeft: 5 }}>{r.months === 1 ? "1 month" : `${r.months} months`}, annualised</span>}<div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{r.note}</div></span>
-          <svg width={200} height={12} role="img" aria-label={`${r.multiple} times a year`} style={{ display: "block" }}>
+          <svg viewBox="0 0 200 12" preserveAspectRatio="none" width="100%" height={12} role="img" aria-label={`${r.multiple} times a year`} style={{ display: "block" }}>
             <line x1={0} x2={0} y1={0} y2={12} stroke="var(--text-muted)" />
             <rect x={1} y={2} width={Math.max(2, x(r.multiple))} height={8} rx={2} fill={color} opacity={r.forecast || r.extrapolated ? 0.45 : 1} />
           </svg>

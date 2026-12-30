@@ -8,6 +8,7 @@ Back to the [master map](../../CLAUDE.md).
 - [scripts/refresh-seeds.mjs](../../scripts/refresh-seeds.mjs): rebuilds data/seeds/ (BLS metro catalog, IMF DataMapper, the Market Map's annual Census and Realtor.com data, the Historical tab's long-run history, Stocks → Sin & Folly) and data/options/cboe-put-call.json (Options → Market put/call history)
 - [scripts/ritter-ipos.py](../../scripts/ritter-ipos.py): rebuilds data/folly/ritter-ipos.json from Jay Ritter's IPO statistics PDF (Table 9; needs pypdf)
 - [scripts/special-digest.mjs](../../scripts/special-digest.mjs): builds and scores the special-situations feed, emails new ideas through Resend
+- [scripts/artifact/](../../scripts/artifact): builds a frozen, phone-readable copy of the whole dashboard for a private claude.ai artifact. record-proxy.mjs + crawl.mjs record what each view requests; build.mjs asks the running server for every answer, packs them into data files, builds the client with no keys, inlines shim.js (answers the page's /api requests from the packed files, turns `?view=` links into in-place moves, labels the page a snapshot) and scans the result for every .env value; serve-test.mjs + sweep.mjs load the result the way an artifact is served and report what each view lacked. Watchlist, research-database tracker pages, News Desk, chat and the personal-use feeds (closed-end funds, exchange GPU futures, FINRA tape and volume, the AI credit basket) are left out unless ARTIFACT_INCLUDE names them. Output and recordings stay in C:/tmp/econ-artifact, never in the repo
 - [tests/](../../tests): node:test unit tests for local market, metro, options, property and stock-research code, the special-situations reorg stages (reorgStages.test.js) and the Gurus tab's feed (guruTracker.test.js)
 
 ## State
@@ -23,6 +24,7 @@ Back to the [master map](../../CLAUDE.md).
 - `node scripts/refresh-seeds.mjs [bls|imf|market-map|long-run|sin|folly|putcall]`: after the releases its header lists, then commit data/seeds/ (putcall: data/options/)
 - `python -I scripts/ritter-ipos.py`: each January, when Ritter updates his IPO statistics
 - `node scripts/special-digest.mjs --dry-run`: build and score the digest without sending
+- Artifact snapshot, with the dashboard running on 5180: `node scripts/artifact/record-proxy.mjs` (leave running), `node scripts/artifact/crawl.mjs`, stop the proxy, then `node scripts/artifact/build.mjs`; upload the files listed in C:/tmp/econ-artifact/publish-1.json, then publish-2.json as a second version of the same artifact. A recording is only needed again when views or their requests change
 
 ## Memory
 - [README.md](../../README.md): quick start and data sources
