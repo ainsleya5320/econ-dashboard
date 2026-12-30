@@ -80,6 +80,7 @@
     return out
   }
   const misses = (window.__snapshotMisses = new Map())
+  const wantFmp = new Set()
   const answer = (obj, status) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } })
 
   window.fetch = async (input, init) => {
@@ -91,17 +92,22 @@
     const file = local && u.pathname.match(/^\/zillow-csv\/(?:.*\/)?([^/]+\.csv)$/)
     if (file) return real(new URL('zillow/' + file[1], data))
     if (local && !api) return real(input, init)                                   // the page's own files
+    // map outlines and the like, which the page fetches from a CDN: an artifact may not, so they are held beside the page
+    if (!local) { let held = null; try { held = ((await loadIndex()).e || {})[u.origin + u.pathname] } catch {} if (held) return real(new URL(held, data)) }
     if (!local && OPEN_HOSTS.test(u.hostname)) return real(input, init)
-    if (!local) return answer({ error: 'This snapshot cannot reach live sources.', snapshot: BUILT }, 503)
+    const fmp = !local && u.hostname === 'financialmodelingprep.com'       // quotes and statements, held when the watchlist is included
+    if (!local && !fmp) return answer({ error: 'This snapshot cannot reach live sources.', snapshot: BUILT }, 503)
     const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase()
     if (method !== 'GET') return answer({ error: 'This snapshot is read-only.', snapshot: BUILT }, 405)
     let idx
     try { idx = await loadIndex() } catch (e) { return answer({ error: String(e.message || e) }, 503) }
     const key = keyOf(u)
-    const hit = idx.k[key]
+    const hit = idx.k[key] || (fmp && idx.k[looseOf(u)])
     if (!hit) {
       misses.set(key, (misses.get(key) || 0) + 1)
-      document.documentElement.dataset.snapMisses = [...misses.keys()].join(' ')   // visible to anyone inspecting the page
+      if (fmp) { const q = new URLSearchParams(u.search); q.delete('apikey'); wantFmp.add(u.pathname + (q.size ? '?' + q : '')); document.documentElement.dataset.snapFmp = [...wantFmp].join(' ') }
+      else document.documentElement.dataset.snapMisses = [...misses.keys()].filter(k => !k.startsWith('fmp:')).join(' ')   // visible to anyone inspecting the page
+      if (fmp) return answer({ error: 'Not in this snapshot.', snapshot: BUILT }, 404)
       const route = u.pathname.replace(/^\/api\//, '')
       const why = Object.keys(idx.x || {}).find(r => route === r || route.startsWith(r + '/'))
       return answer({ error: why ? 'Left out of this snapshot: ' + idx.x[why] : 'Not in this snapshot.', snapshot: BUILT }, 404)
@@ -142,6 +148,22 @@
     }
     for (const b of document.querySelectorAll('button')) if (b.style.position === 'fixed' && b.style.bottom === '24px' && b.style.right === '24px') b.style.display = 'none'
   }
-  const start = () => { label(); tidy(); setInterval(tidy, 1500) }
+  // #snap-explore: used by the build's sweep, never by a reader. Presses each control in the page body once,
+  // so requests that only a tab or a toggle makes are seen and can be held in the next build.
+  const explore = async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms))
+    const skip = /^(refresh|↻|show|hide|light mode|dark mode|reset|add|save|delete|remove|clear|export|print|×|✕|\+|−|-)$/i
+    const pressed = new Set()
+    await wait(5000)
+    for (let n = 0; n < 28; n++) {
+      const b = [...document.querySelectorAll('button')].find(x => !x.closest('.ledger-sidebar') && x.offsetParent && !x.disabled && x.textContent.trim().length > 1 && x.textContent.trim().length < 28 && !skip.test(x.textContent.trim()) && !pressed.has(x.textContent.trim()))
+      if (!b) break
+      pressed.add(b.textContent.trim())
+      try { b.click() } catch {}
+      await wait(1300)
+    }
+    document.documentElement.dataset.snapExplored = String(pressed.size)
+  }
+  const start = () => { label(); tidy(); setInterval(tidy, 1500); if (location.hash === '#snap-explore') explore() }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start()
 })()

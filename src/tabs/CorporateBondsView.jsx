@@ -115,7 +115,7 @@ export default function CorporateBondsView() {
       <VizCard eyebrow="Moves" title="Biggest price moves" right={<Seg label="Period" value={span} options={[["day", "1 day"], ["week", "1 week"], ["month", "1 month"]]} onChange={setSpan} />}
         finding="Coupon bonds over $5 that traded on the latest day, against their last price in the earlier snapshot; at least 1 point. A single small trade can move a thin bond, so check the volume before reading much into one print.">
         {!mv ? <p className="ocard-finding">Moves need an earlier daily snapshot; the first arrives with tomorrow's pull, the week view after a week.</p> : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 14 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))", gap: 14 }}>
             {[["down", "Fell most"], ["up", "Rose most"]].map(([k, label]) => (
               <div key={k}><div className="ocard-eyebrow" style={{ marginBottom: 4 }}>{label} since {dayLabel(mv.since)}</div>
                 <MiniTable maxHeight={300} columns={[{ key: "issuer", label: "Issuer", fmt: v => short(v, 30) }, { key: "coupon", label: "Bond", fmt: (v, r) => `${fx(v, 3)}% ${r.maturity?.slice(0, 4)}` }, { key: "price", label: "Price", fmt: v => fx(v, 2) }, { key: "change", label: "Change", fmt: pts }, { key: "sp", label: "Ratings", fmt: (_, r) => rating(r.sp, r.moodys) }]} rows={mv[k]} />

@@ -27,7 +27,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { keyOf } from './key.js'
+import { keyOf, looseOf } from './key.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(HERE, '..', '..')
@@ -49,13 +49,13 @@ const LEFT_OUT = {
     'aa-check': 'a diagnostic of the live server',
     'accounting-flags': 'stock pages need live data',
     'options-context': 'option chains are live',
+    'corporate-bonds/watchlist': 'the bond watchlist can only be changed on the live dashboard',
   },
   personal: {
     tickers: 'the watchlist is personal',
     'research-links': 'links into the private research database',
     gurus: 'read from the private research database',
     'special-dealbook': 'the Deal Book is personal',
-    'corporate-bonds/watchlist': 'the bond watchlist is personal',
   },
   licensed: {
     cef: 'closed-end fund data is kept for personal use under its terms',
@@ -67,6 +67,7 @@ const LEFT_OUT = {
 }
 const leftOut = { ...LEFT_OUT.always, ...(INCLUDE.has('personal') ? {} : LEFT_OUT.personal), ...(INCLUDE.has('licensed') ? {} : LEFT_OUT.licensed) }
 const routeOf = p => p.replace(/^\/api\//, '').replace(/\/+$/, '')
+if (INCLUDE.has('personal')) delete leftOut['accounting-flags']   // the watchlist's own stock pages are held, so their checks are too
 const isLeftOut = p => { const r = routeOf(p); return Object.keys(leftOut).some(x => r === x || r.startsWith(x + '/')) }
 
 const log = (...a) => console.log('[artifact]', ...a)
@@ -110,12 +111,58 @@ async function collect() {
   await soft('cities', async () => { for (const c of (await imp('municipalities.js')).CITIES) add(`/api/municipality?city=${c.id}`, 'r-municipality-' + c.id) })
   await soft('metros', async () => { for (const m of (await imp('realEstateFeeds.js')).METROS) { add(`/api/re-metro?code=${m.code}`, 'r-re-metro'); add(`/api/re-metro-employment?code=${m.code}`, 'r-re-metro') } })
   await soft('states', async () => { for (const s of (await imp('marketMapSeed.js')).STATES) add(`/api/market-map/history/${s[0]}`, 'r-market-map-history') })
+  // requests the sweep saw the built page make and miss (sub-tabs, stock pages of watchlist names)
+  const extra = path.join(path.dirname(OUT), 'rec', 'api-extra.txt')
+  if (fs.existsSync(extra)) for (const l of fs.readFileSync(extra, 'utf8').split(/\s+/).filter(Boolean)) add(l, 'x-extra')
+  // the detail pages behind the lists that are left out by default
+  const ask = async p => { const r = await fetch(ORIGIN + p, { signal: AbortSignal.timeout(120_000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json() }
+  if (INCLUDE.has('personal')) await soft('guru managers', async () => { for (const m of (await ask('/api/gurus')).managers || []) if (m.slug) add(`/api/gurus/manager?slug=${encodeURIComponent(m.slug)}`, 'x-guru-managers') })
+  if (INCLUDE.has('licensed')) await soft('funds', async () => { for (const x of (await ask('/api/cef')).funds || []) if (x.t) add(`/api/cef?fund=${encodeURIComponent(x.t)}`, 'x-cef-funds') })
   // d) every FRED series the server has ever been asked for
   const cacheFile = path.join(ROOT, 'fred-cache.json')
   const fred = fs.existsSync(cacheFile) ? JSON.parse(fs.readFileSync(cacheFile, 'utf8')) : {}
   for (const id of Object.keys(fred).sort()) if (/^[A-Za-z0-9_.-]{1,64}$/.test(id)) { const k = 'fred:' + id; if (!jobs.has(k)) add(`/api/fred?series_id=${id}`, 'fred-rest') }
   for (const j of jobs.values()) if (j.key.startsWith('fred:')) j.url = `/api/fred?series_id=${encodeURIComponent(j.key.slice(5))}&limit=${want.get(j.key) || FRED_CAP}`
   return { jobs: [...jobs.values()], fred }
+}
+
+// ── 1b. what the page asks FMP for directly (watchlist quotes, statements, stock pages) ──
+// The sweep (sweep.mjs) notes each such request the built page made and could not answer; this asks FMP for
+// them with the key from .env, one at a time. The key is used here only and the output is scanned for it.
+async function fetchFmp() {
+  const listFile = process.env.ARTIFACT_FMP || path.join(path.dirname(OUT), 'rec', 'fmp.txt')
+  if (!INCLUDE.has('personal') || !fs.existsSync(listFile)) return { jobs: [], failed: [] }
+  const env = fs.existsSync(path.join(ROOT, '.env')) ? fs.readFileSync(path.join(ROOT, '.env'), 'utf8') : ''
+  const key = (env.match(/^\s*VITE_FMP_KEY\s*=\s*["']?([^"'\r\n]+)/m) || [])[1]
+  if (!key) { log('  note: no FMP key in .env, the watchlist will have no quotes'); return { jobs: [], failed: [] } }
+  const wanted = [...new Set(fs.readFileSync(listFile, 'utf8').split(/\s+/).filter(l => l.startsWith('/stable/')))]
+  const cacheFile = path.join(path.dirname(OUT), 'rec', 'fmp-answers.json')      // same-day answers are reused: FMP meters requests
+  let cache = {}; try { const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); if (c.day === built.slice(0, 10)) cache = c.a } catch {}
+  const jobs = [], failed = []
+  let asked = 0
+  for (const w of wanted) {
+    const u = new URL('https://financialmodelingprep.com' + w), k = keyOf(u)
+    if (jobs.some(j => j.key === k)) continue
+    let body = cache[w]
+    if (body == null) {
+      const full = new URL(u); full.searchParams.set('apikey', key)
+      try {
+        if (asked++) await new Promise(r => setTimeout(r, 420))
+        let r = await fetch(full, { signal: AbortSignal.timeout(30_000) })
+        if (r.status === 429) { await new Promise(res => setTimeout(res, 20_000)); r = await fetch(full, { signal: AbortSignal.timeout(30_000) }) }
+        const text = await r.text()
+        if (!r.ok) throw new Error('HTTP ' + r.status)
+        body = JSON.stringify(JSON.parse(text))
+        if (body.includes(key)) throw new Error('answer echoes the key')
+        cache[w] = body
+      } catch (e) { failed.push({ key: k, error: 'FMP ' + e.message.slice(0, 60) }); continue }
+      if (asked % 100 === 0) log(`  ${asked} asked of FMP`)
+    }
+    jobs.push({ key: k, alias: looseOf(u), url: w, group: 'x-fmp', body })
+  }
+  fs.writeFileSync(cacheFile, JSON.stringify({ day: built.slice(0, 10), a: cache }))
+  log(`FMP: ${jobs.length} answers held (${asked} asked now), ${failed.length} refused`)
+  return { jobs, failed }
 }
 
 // ── 2. ask the running server ──
@@ -144,7 +191,7 @@ async function fetchAll(jobs, fred) {
     const hit = fred[job.key.slice(5)]
     if (hit?.obs?.length) { const n = Number(new URL(job.url, ORIGIN).searchParams.get('limit')) || 6000; job.body = JSON.stringify({ observations: hit.obs.slice(-n).reverse().map(o => ({ date: o.d, value: String(o.v) })) }); job.stale = true; delete job.error }
   }
-  for (const job of jobs) if (job.error && !(job.group.startsWith('r-') && /HTTP 400|not JSON: <!DOCTYPE/.test(job.error))) failed.push({ key: job.key, error: job.error })
+  for (const job of jobs) if (job.error && !(job.group.startsWith('r-') && /HTTP 400|not JSON: <!DOCTYPE|No SEC filer/.test(job.error))) failed.push({ key: job.key, error: job.error })
   return failed
 }
 
@@ -177,6 +224,8 @@ function pack(jobs, dataDir) {
   const groups = new Map()
   for (const j of jobs) {
     if (j.body == null) continue
+    // a path on this computer tells a reader nothing and names its user
+    if (!j.key.startsWith('fred:')) j.body = j.body.replace(/[A-Za-z]:(?:\\\\|\/)Users(?:\\\\|\/)[^"]*/g, 'this computer')
     j.body = compact(j.body)
     const g = j.group.startsWith('r-') && j.body.length < SMALL ? 'r-small' : j.group
     if (!groups.has(g)) groups.set(g, [])
@@ -193,7 +242,7 @@ function pack(jobs, dataDir) {
       const name = `${g}${n ? '-' + (n + 1) : ''}.json`; n++
       const text = '[\n' + cur.map(j => j.body).join(',\n') + '\n]\n'
       fs.writeFileSync(path.join(dataDir, name), text)
-      cur.forEach((j, i) => { keys[j.key] = [names.length, i] })
+      cur.forEach((j, i) => { keys[j.key] = [names.length, i]; if (j.alias && !keys[j.alias]) keys[j.alias] = [names.length, i] })
       names.push(name); total += text.length; cur = []; size = 0
     }
     for (const j of list) {
@@ -225,10 +274,34 @@ async function passThrough(dataDir) {
   return failed
 }
 
+// ── 3c. files the page fetches from a CDN (map outlines): an artifact may load scripts from there, not data ──
+async function externals(dataDir) {
+  const found = new Set()
+  const walk = d => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.(jsx?|mjs)$/.test(f.name)) for (const m of fs.readFileSync(p, 'utf8').matchAll(/https:\/\/(?:cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)\/[A-Za-z0-9@._\/-]+\.json/g)) found.add(m[0]) } }
+  walk(path.join(ROOT, 'src'))
+  const dir = path.join(dataDir, 'ext'); fs.mkdirSync(dir, { recursive: true })
+  const map = {}, failed = []
+  let n = 0, bytes = 0
+  for (const url of [...found].sort()) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(60_000) })
+      const t = await r.text()
+      if (!r.ok) throw new Error('HTTP ' + r.status)
+      JSON.parse(t)
+      const name = `${++n}-${url.split('/').pop()}`
+      fs.writeFileSync(path.join(dir, name), t); bytes += t.length
+      const u = new URL(url); map[u.origin + u.pathname] = 'ext/' + name
+    } catch (e) { failed.push({ key: url, error: e.message }) }
+  }
+  log(`${Object.keys(map).length} CDN data files held, ${kb(bytes)}`)
+  return { map, failed }
+}
+
 // ── 4. the client, built with no credentials ──
 async function buildSite(built) {
   const envDir = fs.mkdtempSync(path.join(os.tmpdir(), 'artifact-env-'))
-  fs.writeFileSync(path.join(envDir, '.env'), 'VITE_FRED_KEY=snapshot\nVITE_FMP_KEY=\n')
+  // with the watchlist included the page is given a stand-in FMP key, so it asks; the answers come from data/
+  fs.writeFileSync(path.join(envDir, '.env'), `VITE_FRED_KEY=snapshot\nVITE_FMP_KEY=${INCLUDE.has('personal') ? 'snapshot' : ''}\n`)
   for (const k of Object.keys(process.env)) if (k.startsWith('VITE_')) delete process.env[k]
   const keep = path.join(os.tmpdir(), 'artifact-data-' + Date.now())
   const dataDir = path.join(OUT, 'data')
@@ -238,7 +311,7 @@ async function buildSite(built) {
   if (fs.existsSync(keep)) fs.renameSync(keep, dataDir)
   fs.rmSync(envDir, { recursive: true, force: true })
 
-  const keyJs = fs.readFileSync(path.join(HERE, 'key.js'), 'utf8').replace(/^export /m, '')
+  const keyJs = fs.readFileSync(path.join(HERE, 'key.js'), 'utf8').replace(/^export /gm, '')
   const shim = fs.readFileSync(path.join(HERE, 'shim.js'), 'utf8').replace('/*KEYOF*/', keyJs.trim().split('\n').join('\n  ')).replace('__BUILT__', built)
   const css = '#snap-note{position:fixed;left:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:9999;padding:4px 9px;border-radius:999px;font:500 10.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;color:#cbd5e1;background:rgba(15,23,42,.86);border:1px solid rgba(148,163,184,.35);pointer-events:auto}html[data-theme=light] #snap-note{color:#334155;background:rgba(255,255,255,.92);border-color:rgba(100,116,139,.4)}@media print{#snap-note{display:none}}'
   const about = 'Ledger is an economic dashboard, shown here as a frozen snapshot. It covers United States and world macro data, interest rates, housing, commodities, markets and the AI economy as charts, tables and scorecards. Move between sections from the navigation bar; every figure is as of the snapshot date and nothing updates. Dense, dark, terminal-style layout that works on a phone or a desktop.'
@@ -277,11 +350,15 @@ if (!ARGS.has('--site-only')) {
   const { jobs, fred } = await collect()
   log(`${jobs.length} requests to answer (${jobs.filter(j => j.key.startsWith('fred:')).length} FRED series)`)
   const failed = await fetchAll(jobs, fred)
+  const fmp = await fetchFmp()
+  jobs.push(...fmp.jobs)
   const tmpData = path.join(OUT, 'data')
   const { names, keys, total } = pack(jobs, tmpData)
-  fs.writeFileSync(path.join(tmpData, 'index.json'), JSON.stringify({ built, p: names, k: keys, x: leftOut }))
+  const ext = await externals(tmpData)
+  failed.push(...ext.failed)
+  fs.writeFileSync(path.join(tmpData, 'index.json'), JSON.stringify({ built, p: names, k: keys, x: leftOut, e: ext.map }))
   failed.push(...await passThrough(tmpData))
-  report = { built, answered: Object.keys(keys).length, files: names.length, bytes: total, stale: jobs.filter(j => j.stale).map(j => j.key), failed, leftOut: Object.keys(leftOut) }
+  report = { built, answered: Object.keys(keys).length, files: names.length, bytes: total, stale: jobs.filter(j => j.stale).map(j => j.key), failed, fmpRefused: fmp.failed, leftOut: Object.keys(leftOut) }
   log(`${report.answered} answers in ${names.length} files, ${kb(total)}; ${failed.length} failed, ${report.stale.length} FRED series from the cache file`)
   for (const f of failed.slice(0, 40)) log(`  FAILED ${f.key}  ${f.error.slice(0, 90)}`)
 }
