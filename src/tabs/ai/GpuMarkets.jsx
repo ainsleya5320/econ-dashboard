@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine } from "recharts";
-import { finite, fx, signed, axisTick, gridProps, tipStyle, tipLabel, C, VizCard, MiniTable, Kpi, Seg, Legend, divBg } from "../options/ui.jsx";
-import { useAiPulse } from "../AiPulseTab.jsx";
+import { finite, fx, signed, axisTick, gridProps, tipStyle, tipLabel, C, VizCard, MiniTable, Seg, Legend, divBg } from "../options/ui.jsx";
+import { buildLadder, GPUS, money } from "../../lib/gpuBoard.js";
 import "../options/OptionsResearch.css";
 
 // ============================================================================
-// GPU MARKETS: the GPU-hour, every way it is sold, on one page.
+// GPU MARKETS: the detail cards behind the rental board (GpuPrices.jsx), one
+// per drawer. <GpuMarkets part="ladder" feeds={…} /> draws one of:
 //   ladder     per GPU, every live price on one log-dollar axis, in three
 //              lanes: spot (Nebius, AWS, Azure, the GetDeploying spot median),
 //              on-demand and marketplace (Vast.ai, RunPod, AWS and Azure list,
@@ -21,23 +22,15 @@ import "../options/OptionsResearch.css";
 //   hyperscal. AWS spot against on-demand by region; Azure spot, list and
 //              1- and 3-year reserved.
 //   hardware   AmCompute's used-GPU resale index.
-// Data: /api/gpu-futures, /api/gpu-hyperscalers, /api/gpu-market-data,
-// /api/nebius-spot and the AI pulse feed (Vast.ai, RunPod, SemiAnalysis).
+// The feeds (/api/gpu-futures, /api/gpu-hyperscalers, /api/gpu-market-data,
+// /api/nebius-spot and the AI pulse feed) are fetched once by GpuPrices.jsx and
+// passed in; the ladder itself is built in src/lib/gpuBoard.js.
 // ============================================================================
 
-const GPUS = ["GB300", "B300", "GB200", "B200", "H200", "H100", "MI355X", "MI300X", "A100"];
-const money = v => (finite(v) ? `$${v < 10 ? v.toFixed(2) : v.toFixed(1)}` : "—");
 const usdBig = v => (finite(v) ? `$${Math.round(v).toLocaleString("en-US")}` : "—");
 const pctTxt = (v, dp = 0) => (finite(v) ? signed(v, dp, "%") : "—");
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monLbl = m => (m ? `${MON[+m.slice(5, 7) - 1]} ${m.slice(2, 4)}` : "");
-const useFeed = url => {
-  const [s, setS] = useState({ d: null, err: null });
-  useEffect(() => { let alive = true; fetch(url).then(r => r.json()).then(j => alive && setS(j?.error && !j.built ? { d: null, err: j.error } : { d: j, err: null })).catch(e => alive && setS({ d: null, err: e.message })); return () => { alive = false; }; }, [url]);
-  return s;
-};
-const median = xs => { const v = xs.filter(finite).sort((a, b) => a - b); if (!v.length) return null; const m = (v.length - 1) / 2; return (v[Math.floor(m)] + v[Math.ceil(m)]) / 2; };
-
 // lanes of the ladder: family colours stay fixed whatever is present
 const KIND_LABEL = { "on-demand": "On-demand", spot: "Spot", "reserved-12m": "1-yr reserved", "reserved-36m": "3-yr reserved" };
 const LANES = [["spot", "Spot / preemptible", C[1]], ["list", "On-demand & marketplace", C[2]], ["term", "Reserved, contract & futures", C[3]]];
@@ -82,48 +75,17 @@ function Ladder({ rows }) {
   );
 }
 
-export default function GpuMarkets() {
-  const fut = useFeed("/api/gpu-futures"), hyp = useFeed("/api/gpu-hyperscalers"), mkt = useFeed("/api/gpu-market-data"), neb = useFeed("/api/nebius-spot");
-  const pulse = useAiPulse();
+export default function GpuMarkets({ feeds, part }) {
+  const { fut, hyp, mkt, neb, pulse } = feeds;
   const [futGpu, setFutGpu] = useState("both");
   const [histKind, setHistKind] = useState("on-demand");
+  const [hypView, setHypView] = useState("gpu");
 
   // ── the ladder: every price per GPU-hour we hold, by GPU and lane ──
-  const ladder = useMemo(() => {
-    const by = {};
-    const add = (gpu, lane, label, v, note, stale) => { if (!gpu || !finite(v) || v <= 0) return; (by[gpu] ||= []).push({ lane, label, v, note, stale }); };
-    for (const g of neb.d?.byGpu || []) add(g.gpu, "spot", "Nebius spot (median of regions)", g.median, `cheapest ${money(g.min)} in ${g.cheapest}`);
-    const hb = hyp.d?.byGpu || {};
-    for (const [g, v] of Object.entries(hb)) {
-      add(g, "spot", "AWS spot (median of regions)", v.awsSpotMedian, finite(v.awsSpotMin) ? `cheapest region ${money(v.awsSpotMin)}` : "");
-      add(g, "spot", "Azure spot (median of regions)", v.azureSpot);
-      add(g, "list", "AWS on-demand", v.awsOd);
-      add(g, "list", "Azure on-demand", v.azureOd);
-      add(g, "term", "Azure 1-year reserved", v.azure1y);
-      add(g, "term", "Azure 3-year reserved", v.azure3y);
-    }
-    const VAST = { "H100 SXM": "H100", H200: "H200", B200: "B200", "A100 SXM4": "A100" };
-    for (const v of pulse?.gpu?.vast || []) add(VAST[v.gpu], "list", "Vast.ai on-demand median", v.median, `${v.n} offers`);
-    const rp = pulse?.gpu?.runpod || {};
-    for (const [k, v] of Object.entries(rp)) { const g = GPUS.find(x => k.toUpperCase().includes(x)); if (g && finite(typeof v === "number" ? v : v?.secure)) add(g, "list", `RunPod ${typeof v === "number" ? "" : "secure "}${k}`.trim(), typeof v === "number" ? v : v.secure); }
-    add("H100", "term", "SemiAnalysis 1-year contract index", pulse?.gpu?.semi?.h100Contract, "weekly; date not always known", true);
-    for (const [g, s] of Object.entries(mkt.d?.shadeform?.byGpu || {})) add(g, "list", "Shadeform list median (18 clouds)", s.listMedian, `${Math.round((s.share || 0) * 100)}% of ${s.rows} launchable now`);
-    for (const [g, ts] of Object.entries(mkt.d?.getdeploying?.termStructure || {})) for (const t of ts.filter(t => [0, 1, 12, 36].includes(t.months))) add(g, t.months === 0 ? "list" : "term", t.months === 0 ? "GetDeploying on-demand median (~40 providers)" : `GetDeploying ${t.months}-month reservation median`, t.median);
-    const gdSpot = (mkt.d?.getdeploying?.weekly || []).filter(w => w.kind === "spot");
-    const lastWeek = gdSpot.reduce((m, w) => (w.week > m ? w.week : m), "");
-    for (const w of gdSpot.filter(w => w.week === lastWeek)) add(w.gpu, "spot", "GetDeploying spot median", w.median, `week of ${w.week}`);
-    for (const [g, curve] of Object.entries(fut.d?.latest?.curves || {})) { const front = curve.find(c => finite(c.settle)); if (front) add(g, "term", `CME futures, ${front.label} contract`, front.settle, `settlement ${fut.d.latest.tradeDate}${front.volume ? "" : ", no trades yet (a mark)"}`); }
-    return GPUS.filter(g => (by[g] || []).length).map(g => ({ gpu: g, points: by[g] }));
-  }, [neb.d, hyp.d, mkt.d, fut.d, pulse]);
+  const ladder = useMemo(() => buildLadder({ neb: neb.d, hyp: hyp.d, mkt: mkt.d, fut: fut.d, pulse }), [neb.d, hyp.d, mkt.d, fut.d, pulse]);
   const ladderRows = ladder.flatMap(r => r.points.map(p => ({ gpu: r.gpu, lane: LANES.find(l => l[0] === p.lane)[1], label: p.label, v: p.v, note: p.note || "" })));
 
-  // ── headline ──
-  const spotOf = g => { const r = ladder.find(x => x.gpu === g); const s = r?.points.filter(p => p.lane === "spot").map(p => p.v) || []; return s.length ? Math.min(...s) : null; };
-  const listOf = g => median(ladder.find(x => x.gpu === g)?.points.filter(p => p.lane === "list").map(p => p.v) || []);
   const sf = mkt.d?.shadeform?.byGpu || {};
-  const soldOut = GPUS.filter(g => sf[g]?.rows >= 5 && sf[g].share === 0);
-  const yoy = mkt.d?.getdeploying?.yoy?.H100;
-  const h100fut = fut.d?.latest?.curves?.H100;
 
   // ── futures chart ──
   const futData = useMemo(() => {
@@ -151,29 +113,12 @@ export default function GpuMarkets() {
   }, [gd, histKind, gdGpus.join()]);
 
   const resale = mkt.d?.resale;
+  const hypRows = GPUS.filter(g => hyp.d?.byGpu?.[g]).map(g => ({ gpu: g, ...hyp.d.byGpu[g] }));
   const awsRows = (hyp.d?.aws?.instances || []).flatMap(i => (i.regions || []).map(r => ({ type: i.type, gpu: i.gpu, ...r })));
-  const headParts = [
-    finite(spotOf("H100")) && finite(listOf("H100")) ? `An H100 hour costs ${money(spotOf("H100"))} at the cheapest spot price we track and ${money(listOf("H100"))} at the median of the list prices` : null,
-    finite(spotOf("B200")) && finite(listOf("B200")) ? `B200 ${money(spotOf("B200"))} spot against ${money(listOf("B200"))} list` : null,
-    soldOut.length ? `nothing is launchable right now on Shadeform for ${soldOut.join(", ")}` : null,
-    yoy ? `H100 on-demand is ${pctTxt(yoy.chg)} on a year ago across ~40 providers` : null,
-    h100fut?.length ? `CME prices H100 at ${money(h100fut[0]?.settle)} for ${h100fut[0]?.label} and ${money(h100fut.at(-1)?.settle)} by ${h100fut.at(-1)?.label}` : null,
-  ].filter(Boolean);
   const loading = !neb.d && !hyp.d && !mkt.d && !fut.d;
   if (loading) return <div className="options-research"><div className="ocard"><p className="ocard-finding">Loading GPU market prices…</p></div></div>;
 
-  return (
-    <div className="options-research" style={{ marginBottom: 12 }}>
-      {headParts.length > 0 && <p className="ohead-line">{headParts.join("; ")}.</p>}
-      <div className="okpis">
-        {["H100", "H200", "B200", "B300"].filter(g => ladder.some(r => r.gpu === g)).map(g => (
-          <Kpi key={g} label={`${g} spot · list`} value={`${money(spotOf(g))} · ${money(listOf(g))}`} sub={finite(spotOf(g)) && finite(listOf(g)) ? `spot is ${Math.round((spotOf(g) / listOf(g)) * 100)}% of list${sf[g]?.rows ? ` · ${Math.round((sf[g].share || 0) * 100)}% launchable` : ""}` : ""} />
-        ))}
-        {h100fut?.length > 0 && <Kpi label="CME H100 front" value={money(h100fut[0]?.settle)} sub={`${h100fut[0]?.label} · ${fut.d.latest.tradeDate}${h100fut[0]?.volume ? "" : " · mark, no trades"}`} />}
-        {yoy && <Kpi label="H100 on-demand, 1 year" value={pctTxt(yoy.chg)} sub={`${money(yoy.yearAgo)} → ${money(yoy.now)} (median)`} />}
-        {resale?.series?.length > 0 && <Kpi label="Used-GPU resale index" value={fx(resale.series.at(-1).index, 0)} sub={`${resale.series.at(-1).month} · base ${resale.base || 100}`} />}
-      </div>
-
+  const ladderCard = (
       <VizCard eyebrow="Every price we hold for an hour of one GPU · log scale · USD" title="The price ladder"
         finding={`Each row is a GPU; the three lanes are how the hour is sold: spot (reclaimable, market-priced), on-demand and marketplace list, and term (reservations, contracts, futures). A wide row means spare capacity is being dumped below list; a narrow one means even spot has caught up with list.`}
         table={<MiniTable columns={[{ key: "gpu", label: "GPU" }, { key: "lane", label: "Sold as", align: "left" }, { key: "label", label: "Source", align: "left" }, { key: "v", label: "$ / GPU-hr", fmt: money }, { key: "note", label: "Note", align: "left" }]} rows={ladderRows} maxHeight={480} />}
@@ -181,8 +126,8 @@ export default function GpuMarkets() {
         <Legend items={LANES.map(([, label, color]) => [label, color])} />
         <Ladder rows={ladder} />
       </VizCard>
-
-      <div className="ogrid ogrid-2" style={{ marginTop: 12 }}>
+  );
+  const futuresCard = (
         <VizCard eyebrow={`CME · Silicon Data GPU rental index futures · settlement ${fut.d?.latest?.tradeDate || "—"}`} title="The forward curve"
           right={<Seg label="GPU" value={futGpu} onChange={setFutGpu} options={[["both", "Both"], ["H100", "H100"], ["B200", "B200"]]} />}
           finding={fut.d?.latest ? `Futures on the Silicon Data rental index, settled monthly to ${monLbl(futData.months.at(-1)?.m)}. ${["H100", "B200"].map(g => { const c = fut.d.latest.curves?.[g] || []; return c.length ? `${g}: ${money(c[0].settle)} near, ${money(c.at(-1).settle)} far (${pctTxt((c.at(-1).settle / c[0].settle - 1) * 100)})` : null; }).filter(Boolean).join("; ")}. A downward-sloping curve is the market pricing cheaper compute ahead.${(fut.d.latest.curves?.H100 || []).every(c => !c.volume) ? " No contract has traded yet: these are the exchange's settlement marks." : ""}` : fut.err ? `CME settlements unavailable: ${fut.err}` : "Loading CME settlements…"}
@@ -202,7 +147,8 @@ export default function GpuMarkets() {
             </LineChart>
           </ResponsiveContainer></div>
         </VizCard>
-
+  );
+  const availabilityCard = (
         <VizCard eyebrow={`Shadeform · instance types × regions across ~18 clouds · ${mkt.d?.shadeform?.asOf ? new Date(mkt.d.shadeform.asOf).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric" }) : "—"}`} title="Can you launch one right now?"
           finding={avail.length ? `${avail.map(a => `${a.gpu} ${a.share}% (${a.available} of ${a.rows})`).join(", ")}. A GPU at 0% is sold out everywhere this aggregator can see: the quantity side of the price.` : mkt.err ? `Shadeform unavailable: ${mkt.err}` : "Loading availability…"}
           table={<MiniTable columns={[{ key: "gpu", label: "GPU" }, { key: "share", label: "Launchable", fmt: v => `${v}%` }, { key: "available", label: "Available" }, { key: "rows", label: "Listed" }, { key: "listMedian", label: "List median", fmt: money }]} rows={avail} />}
@@ -229,9 +175,8 @@ export default function GpuMarkets() {
             </ResponsiveContainer></div>
           </>)}
         </VizCard>
-      </div>
-
-      <div className="ogrid ogrid-2">
+  );
+  const historyCard = (
         <VizCard eyebrow={`GetDeploying · weekly median across ~40 providers · log scale · ${gd?.attribution || "CC BY 4.0"}`} title="A year of prices"
           right={<Seg label="Kind" value={histKind} onChange={setHistKind} options={(gd?.kinds || ["on-demand"]).filter(k => KIND_LABEL[k]).map(k => [k, KIND_LABEL[k]])} />}
           finding={gd ? `${Object.entries(gd.yoy || {}).filter(([g]) => gdGpus.includes(g)).map(([g, y]) => (finite(y.chg) ? `${g} ${pctTxt(y.chg)} on a year (${money(y.yearAgo)} → ${money(y.now)})` : finite(y.chgSinceFirst) ? `${g} ${pctTxt(y.chgSinceFirst)} since it was first listed (${y.firstWeek})` : null)).filter(Boolean).join("; ")} (on-demand medians). Medians across providers move slowly; the spot and spare-capacity feeds above move first.` : mkt.err ? `GetDeploying unavailable: ${mkt.err}` : "Loading…"}
@@ -248,7 +193,8 @@ export default function GpuMarkets() {
             </LineChart>
           </ResponsiveContainer></div>
         </VizCard>
-
+  );
+  const resaleCard = (
         <VizCard eyebrow={`${resale?.attribution || "AmCompute GPU Resale Index"} · monthly`} title="Secondhand hardware"
           finding={resale?.series?.length ? `The index is ${fx(resale.series.at(-1).index, 0)} (${resale.series.at(-1).month}; base ${resale.base || "100"})${resale.series.length > 1 ? `, ${pctTxt((resale.series.at(-1).index / resale.series[0].index - 1) * 100)} since ${resale.series[0].month}` : ""}. ${resale.headline ? `Used H100 SXM board about ${usdBig(resale.headline.usedH100Sxm)}, 8-GPU HGX node about ${usdBig(resale.headline.hgxNode)}.` : ""} Falling used prices are capacity coming back to market, or the next generation making the old one cheaper.` : mkt.err ? `Resale index unavailable: ${mkt.err}` : "Loading…"}
           table={resale?.series ? <MiniTable columns={[{ key: "month", label: "Month" }, { key: "index", label: "Index", fmt: v => fx(v, 1) }]} rows={[...resale.series].reverse()} /> : null}
@@ -264,11 +210,15 @@ export default function GpuMarkets() {
             </LineChart>
           </ResponsiveContainer></div>
         </VizCard>
-      </div>
-
-      <VizCard eyebrow={`AWS spot.json ${hyp.d?.aws?.spotAsOf ? `· ${hyp.d.aws.spotAsOf}` : ""} · per GPU-hour`} title="Hyperscaler spot against list, by region"
-        finding={awsRows.length ? `Spot as a share of on-demand: under 40% is a region with spare GPUs, near 100% is one without. ${(hyp.d?.azure?.skus || []).filter(s => s.spotIsReal === false).map(s => s.gpu).join(", ") ? `Azure's ${(hyp.d.azure.skus || []).filter(s => s.spotIsReal === false).map(s => s.gpu).join(", ")} "spot" meters equal list, so no real spot market there.` : ""}` : hyp.err ? `Hyperscaler prices unavailable: ${hyp.err}` : "Loading…"}
-        note="AWS: spot from the public spot.json, on-demand from AWS's price maps for five regions. Azure: Retail Prices API; reserved prices are the term total spread over its hours.">
+  );
+  const hyperCard = (
+      <VizCard eyebrow={`AWS spot.json ${hyp.d?.aws?.spotAsOf ? `· ${hyp.d.aws.spotAsOf}` : ""} · per GPU-hour`} title="Hyperscaler spot against list"
+        right={<Seg label="View" value={hypView} onChange={setHypView} options={[["gpu", "By chip"], ["region", "AWS by region"]]} />}
+        finding={awsRows.length ? `Spot as a share of on-demand: under 40% means spare GPUs, near 100% means none. ${(hyp.d?.azure?.skus || []).filter(s => s.spotIsReal === false).map(s => s.gpu).join(", ") ? `Azure's ${(hyp.d.azure.skus || []).filter(s => s.spotIsReal === false).map(s => s.gpu).join(", ")} "spot" meters equal list, so no real spot market there.` : ""}` : hyp.err ? `Hyperscaler prices unavailable: ${hyp.err}` : "Loading…"}
+        note="Per GPU-hour, medians of regions. AWS: spot from the public spot.json, on-demand from AWS's price maps for five regions. Azure: Retail Prices API; reserved prices are the term total spread over its hours.">
+        {hypView === "gpu" ? (
+          <MiniTable maxHeight={360} columns={[{ key: "gpu", label: "GPU", align: "left" }, { key: "awsSpotMin", label: "AWS spot, cheapest region", fmt: money }, { key: "awsSpotMedian", label: "AWS spot, median", fmt: money }, { key: "awsOd", label: "AWS list", fmt: money }, { key: "awsRatioMedian", label: "Spot ÷ list", fmt: v => (finite(v) ? `${Math.round(v * 100)}%` : "—") }, { key: "azureSpot", label: "Azure spot", fmt: money }, { key: "azureOd", label: "Azure list", fmt: money }, { key: "azure1y", label: "Azure 1-yr", fmt: money }, { key: "azure3y", label: "Azure 3-yr", fmt: money }]} rows={hypRows} />
+        ) : (
         <div className="otable-wrap" style={{ maxHeight: 360, overflowY: "auto" }}>
           <table className="otable">
             <thead><tr>{["Instance", "GPU", "Region", "Spot / GPU", "On-demand / GPU", "Spot ÷ list"].map((h, i) => <th key={h} style={{ textAlign: i < 3 ? "left" : "right" }}>{h}</th>)}</tr></thead>
@@ -281,13 +231,9 @@ export default function GpuMarkets() {
             </tbody>
           </table>
         </div>
-        {(hyp.d?.azure?.skus || []).length > 0 && (
-          <div style={{ marginTop: 10 }}>
-            <div className="ocard-eyebrow" style={{ marginBottom: 4 }}>Azure, median of regions, per GPU-hour</div>
-            <MiniTable columns={[{ key: "sku", label: "SKU", align: "left" }, { key: "gpu", label: "GPU" }, { key: "spotPerGpuMedian", label: "Spot", fmt: (v, r) => (r.spotIsReal === false ? "= list" : money(v)) }, { key: "odPerGpuMedian", label: "On-demand", fmt: money }, { key: "r1yPerGpuMedian", label: "1-yr reserved", fmt: money }, { key: "r3yPerGpuMedian", label: "3-yr reserved", fmt: money }]} rows={hyp.d.azure.skus} />
-          </div>
         )}
       </VizCard>
-    </div>
   );
+  const cards = { ladder: ladderCard, futures: futuresCard, availability: availabilityCard, history: historyCard, resale: resaleCard, hyperscalers: hyperCard };
+  return <div className="options-research" style={{ marginBottom: 12 }}>{cards[part] || null}</div>;
 }

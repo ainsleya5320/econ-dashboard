@@ -19,7 +19,10 @@ import { PHONE_QUERY } from "./dense.jsx";
 
 function stamp(root) {
   for (const table of root.querySelectorAll("table")) {
-    const heads = [...table.querySelectorAll("thead th")].map(th => (th.textContent || "").trim());
+    // The last header row names the columns; rows above it are group headings
+    // that span several. A header can give its phone label as data-label when
+    // its text is split over two lines.
+    const heads = [...table.querySelectorAll("thead tr:last-child th")].map(th => (th.dataset.label || th.textContent || "").trim());
     if (!heads.length) { table.dataset.reflow = "plain"; continue; }
     table.dataset.reflow = "labelled";
     for (const row of table.querySelectorAll("tbody tr")) {

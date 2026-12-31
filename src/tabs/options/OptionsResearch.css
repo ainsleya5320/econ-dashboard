@@ -127,3 +127,37 @@
 }
 @media(max-width:600px) { .ocard { padding:10px; } .ochart { height:200px; } .okpi-value { font-size:17px; } }
 @media(max-width:600px) { .opt-card { padding:16px; }.opt-input-grid { grid-template-columns:1fr; }.opt-chart { height:290px; } }
+
+/* the GPU rental board (AI Economy → Compute → GPU prices): a row a chip, a column a way the hour is sold */
+.otable.oboard th { text-align:right; vertical-align:bottom; line-height:1.25; color:var(--text-secondary); font-weight:600; font-size:11.5px; padding:5px 5px; }
+.otable.oboard th small { display:block; font-size:10.5px; font-weight:400; color:var(--text-muted); white-space:normal; }
+.otable.oboard th.ogrp { text-align:left; font:10.5px var(--font-number); text-transform:uppercase; letter-spacing:.6px; color:var(--text-muted); border-bottom:0; padding-bottom:1px; }
+.otable.oboard td { text-align:right; padding:4px 5px; }
+.otable.oboard .ogs { border-left:1px solid var(--border-subtle); }
+.otable.oboard td.ostrong { font:700 12px var(--font-body); font-variant-numeric:tabular-nums; }  /* the number font's bold zero is slashed and reads as struck through */
+.otable.oboard th:first-child, .otable.oboard td:first-child { text-align:left; position:sticky; left:0; z-index:2; background:var(--card-bg); font:600 12px var(--font-body); }
+.otable.okey th { text-align:left; }
+.otable.okey td { white-space:normal; vertical-align:top; min-width:84px; line-height:1.4; font-family:var(--font-body); }
+.otable.okey td:first-child { font-weight:600; white-space:nowrap; }
+.otable.okey td small { display:block; font-weight:400; color:var(--text-muted); white-space:normal; }
+.otable.okey a { color:inherit; text-decoration:underline; text-decoration-color:var(--border-subtle); }
+.okeylist { display:grid; grid-template-columns:max-content 1fr; gap:3px 12px; margin:4px 0 0; font-size:12px; line-height:1.45; }
+.okeylist dt { font-weight:600; color:var(--text-primary); white-space:nowrap; }
+.okeylist dd { margin:0; color:var(--text-secondary); }
+.odrawers { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }  /* minmax(0,…): a wide table scrolls inside its card and does not widen the page */
+.odrawer-head { width:100%; text-align:left; cursor:pointer; background:var(--card-bg); border:var(--card-border); border-radius:8px; padding:8px 12px; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; color:var(--text-primary); }
+.odrawer-head:hover { background:var(--bg-subtle); }
+.odrawer-caret { color:var(--oc-1); width:10px; flex-shrink:0; }
+.odrawer-title { font:600 13px var(--font-body); white-space:nowrap; }
+.odrawer-sub { flex:1 1 300px; font:11.5px/1.45 var(--font-number); color:var(--text-muted); }
+.odrawer-body { margin-top:8px; min-width:0; }
+/* on a phone the app turns each table row into a labelled card (components/responsiveTables.jsx):
+   drop the board's shading and borders there, and let the index key's sentences wrap */
+@media(max-width:700px) {
+  .ledger-app table.oboard[data-reflow="labelled"] tbody td { background:transparent !important; border:0; position:static; white-space:normal; overflow:visible; }
+  .ledger-app table.oboard[data-reflow="labelled"] tbody tr > *:first-child { font-size:13px !important; background:transparent; }
+  .ledger-app table.okey[data-reflow="labelled"] tbody tr { grid-template-columns:1fr; }
+  .ledger-app table.okey[data-reflow="labelled"] tbody td { white-space:normal; overflow:visible; min-width:0; }
+  .okeylist { grid-template-columns:1fr; gap:0; }
+  .okeylist dd { margin-bottom:6px; }
+}

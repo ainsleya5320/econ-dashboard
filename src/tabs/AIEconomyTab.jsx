@@ -4,10 +4,8 @@ import { fonts, cardBg, cardBorder } from "../lib/styles.js";
 import { SH, InfoBox } from "../components/shared.jsx";
 import ForecastPanel from "../components/ForecastPanel.jsx";
 import LabRevenueTracker, { wedgeSummary } from "../components/LabRevenueTracker.jsx";
-import AiPulseTab, { GpuRentalsPanel, AaModelsPanel, useAiPulse } from "./AiPulseTab.jsx";
-import NebiusSpot from "./ai/NebiusSpot.jsx";
-import GpuMarkets from "./ai/GpuMarkets.jsx";
-import GpuPredictionMarkets from "./ai/GpuPredictionMarkets.jsx";
+import AiPulseTab, { AaModelsPanel, useAiPulse } from "./AiPulseTab.jsx";
+import GpuPrices from "./ai/GpuPrices.jsx";
 import JevonsTracker from "./ai/JevonsTracker.jsx";
 import StateOfAi from "./ai/StateOfAi.jsx";
 import { RevenueGlide, IntensityLadder } from "./ai/BullCase.jsx";
@@ -2198,13 +2196,7 @@ function ComputeTab() {
 
     <ComputeSection id="prices" title="GPU prices" {...S}
       sub={[read("h100-contract") && `H100 one-year contract ${read("h100-contract")}`, read("spot-contract"), read("launchable") && `launchable ${read("launchable")}`, read("futures-curve") && `futures ${read("futures-curve")}`].filter(Boolean).join(" · ") || "rental rates, a neocloud's spot auction, and the GPU-hour every way it is sold: spot, list, contract, futures"}>
-      <GpuRentalsPanel />
-      <SH>The GPU-Hour, Every Way It's Sold — Spot, List, Contract, Futures</SH>
-      <GpuMarkets />
-      <SH>Prediction Markets — Polymarket and Kalshi on the GPU-Hour</SH>
-      <GpuPredictionMarkets />
-      <SH>Nebius Spot — the Live Price of a Preemptible GPU-Hour</SH>
-      <NebiusSpot />
+      <GpuPrices />
     </ComputeSection>
 
     <ComputeSection id="economics" title="GPU economics" {...S}

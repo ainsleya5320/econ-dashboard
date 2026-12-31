@@ -1,0 +1,52 @@
+{
+  "checked": "2026-12-31",
+  "note": "What each published GPU rental index says it is built from, read from the publisher's own methodology or product page on the date above. 'Not stated' means the page is silent, not that the answer is no. None of the four publishes its provider list.",
+  "takeaway": "The four are not four readings of one price. Ornn and Silicon Data are stated on an on-demand basis, Compute Desk on a one-year term, and the SemiAnalysis composite is a blend that weights hyperscalers up.",
+  "indexes": [
+    {
+      "id": "ornn", "name": "Ornn", "url": "https://data.ornn.com/methodology",
+      "builtFrom": "Completed rentals only; offers are left out",
+      "basis": "On-demand",
+      "spot": "Not stated", "reserved": "No (a separate term curve)", "hyperscalers": "Not stated",
+      "region": "Global", "published": "Hourly",
+      "settles": "Kalshi and Polymarket contracts",
+      "here": "The Ornn column, its 30-day change and the year-out column"
+    },
+    {
+      "id": "silicon", "name": "Silicon Data", "url": "https://www.silicondata.com/documents/silicon-data-index-governance.pdf",
+      "builtFrom": "Completed deals and listings that can be booked; static rate cards are left out",
+      "basis": "On-demand equivalent: spot and reserved deals are converted",
+      "spot": "Yes, converted", "reserved": "Yes, converted", "hyperscalers": "No (a separate index)",
+      "region": "Global, adjusted to a U.S. baseline", "published": "Daily",
+      "settles": "CME futures (H100, B200)",
+      "here": "The CME column: the front-month futures mark, not the index itself"
+    },
+    {
+      "id": "semi", "name": "SemiAnalysis composite", "url": "https://gpu-index.semianalysis.com/",
+      "builtFrom": "Collected market prices, plus contract surveys for the H100",
+      "basis": "A blend, not one term",
+      "spot": "Not stated", "reserved": "In the H100 blend only", "hyperscalers": "Yes, weighted up",
+      "region": "Not stated", "published": "Hourly",
+      "settles": "",
+      "here": "The SemiAn. column"
+    },
+    {
+      "id": "desk", "name": "Compute Desk", "url": "https://computedesk.com/index-methodology",
+      "builtFrom": "Completed deals and neocloud list prices",
+      "basis": "One-year reserved term",
+      "spot": "Not stated", "reserved": "Yes, one-year only", "hyperscalers": "No",
+      "region": "U.S. only", "published": "Business days",
+      "settles": "",
+      "here": "Not carried on this page"
+    }
+  ],
+  "columns": [
+    ["Spot", "Capacity the seller can take back, at a market price. The cheapest median among a neocloud's auction, AWS and Azure spot and a cross-provider spot median."],
+    ["Vast.ai", "The median on-demand ask on a peer-to-peer marketplace of unmanaged hosts."],
+    ["Neocloud", "The median posted on-demand price across about 40 providers. A posted price, not a deal."],
+    ["AWS", "The on-demand list price. Large customers pay less under private contracts that nobody reports."],
+    ["1-year reserved", "The median posted price for a 12-month reservation across providers that list one."],
+    ["The month a year out", "The median of Polymarket's odds for the Ornn index's average in that month."],
+    ["Open to launch", "The share of instance types and regions on about 18 clouds that an aggregator can start right now."]
+  ]
+}
